@@ -86,6 +86,20 @@ note
 | `:w` | Save note |
 | `:ls` | Return to note list |
 
+### File Reference (`@@`)
+
+In INSERT mode, type `@@` to open a file picker. Browse the project directory and insert a file or directory path prefixed with `@`.
+
+| Key | Action |
+|-----|--------|
+| `j` / `k` | Move selection down / up |
+| `Enter` / `l` | Enter directory / select file |
+| `Tab` | Select highlighted entry (file or directory) |
+| `h` / `Backspace` | Go to parent directory |
+| `Esc` | Cancel, return to editor |
+
+Selected paths are inserted as `@path/to/file`. Backspacing to the `/` after `@path/` reopens the picker at that directory.
+
 ### LIST Mode Keys
 
 | Key | Action |
