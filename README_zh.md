@@ -12,6 +12,7 @@
 - **中文友好** — 正确处理 CJK 字符的显示宽度和光标移动
 - **零依赖** — 仅使用 Node.js 内置模块
 - **会话追踪** — 通过 tmux hooks 将笔记关联到 Claude Code 会话，列表中显示会话状态
+- **语音转文字 (STT)** — 可选的语音输入功能，基于 whisper.cpp，在编辑器中直接录音和转写
 
 ## 环境要求
 
@@ -43,6 +44,42 @@ note setup-hooks
 
 安装 SessionStart hook 到 `~/.claude/settings.json`，启用会话追踪功能。该 hook 会将 Claude Code 会话 ID 写入 tmux pane 选项，使笔记能关联到具体会话。
 
+### `note stt` — 管理 STT（语音转文字）模型
+
+```bash
+note stt install <url> [--backend <后端>]  # 下载并注册模型
+note stt list                              # 列出已安装模型
+note stt remove <id>                       # 删除模型
+note stt default <id>                      # 设置默认模型
+note stt language [<code>]                 # 查看/设置转写语言（如 zh、en、auto）
+note stt check                             # 检查可用工具
+```
+
+#### 一次性配置
+
+1. **安装录音工具**（任选一个）：
+   ```bash
+   brew install sox          # macOS / Linux（推荐）
+   sudo apt install sox      # Linux
+   sudo apt install ffmpeg   # Linux 备选
+   ```
+
+2. **安装 whisper.cpp**（推理引擎）：
+   ```bash
+   brew install whisper-cpp  # macOS（支持 Metal GPU 加速）
+   # Linux：从 https://github.com/ggerganov/whisper.cpp 编译
+   ```
+
+3. **下载模型**：
+   ```bash
+   note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+   ```
+
+4. **验证**：
+   ```bash
+   note stt check
+   ```
+
 ## 使用方法
 
 在 tmux pane 中运行：
@@ -60,6 +97,10 @@ note
 | COMMAND | 输入 `:` 后进入命令模式，按 `Enter` 执行 |
 | LIST | 浏览当前目录所有笔记 |
 | SELECT | 选择发送目标 AI CLI（检测到多个时出现） |
+| RECORDING | 正在录音（STT） |
+| STT PREVIEW | 预览转写文字，确认后插入 |
+
+INSERT 模式下按 `Ctrl+R` 开始语音录音。
 
 ### NORMAL 模式快捷键
 
@@ -76,6 +117,7 @@ note
 | `A` | 在行尾追加，进入 INSERT |
 | `o` | 在下方新建行，进入 INSERT |
 | `O` | 在上方新建行，进入 INSERT |
+| `;r` | 开始语音录音（STT） |
 
 ### COMMAND 模式命令
 
@@ -85,6 +127,8 @@ note
 | `:q` | 退出编辑器 |
 | `:w` | 保存笔记 |
 | `:ls` | 返回笔记列表 |
+| `:stt` | 开始语音录音（STT） |
+| `:stt-models` | 选择默认 STT 模型 |
 
 ### 文件引用（`@@`）
 
@@ -121,6 +165,14 @@ INSERT 模式下输入 `@@` 打开文件选择器。浏览项目目录并插入�
    - 按 `n` 跳过（不再提示）
 
 内容会粘贴到 AI CLI 的输入框中，**不会自动提交**，你可以在 AI CLI 端检查编辑后再按 Enter。
+
+### STT（语音转文字）流程
+
+1. 按 `;r`（NORMAL）、`Ctrl+R`（INSERT）或 `:stt`（COMMAND）开始录音
+2. 状态栏显示红色 `-- RECORDING --` 及已录制时间
+3. 按 `Enter` 停止录音并转写，`Esc` 取消
+4. 状态栏显示 `-- STT PREVIEW --` 及转写文字预览
+5. 按 `Enter` 将文字插入光标位置，`Esc` 丢弃
 
 ## 数据存储
 

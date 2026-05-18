@@ -10,6 +10,9 @@ import { ListView } from './list-view';
 import Tmux from './tux';
 import { AppState, AgentPane, AgentType, Config, MouseEvent } from './types';
 import { loadConfig, setHooksBound } from './config';
+import { getDefaultModel, getAdapter, getInstalledModels } from './stt/registry';
+import { startRecording, RecordingSession, detectRecorder, getRecorderLabel } from './stt/recorder';
+import { TranscriptionResult } from './stt/types';
 
 export class App {
   private readonly dir: string;
@@ -30,6 +33,15 @@ export class App {
   private _tmuxMouseOn: boolean;
   private _hooksBound: boolean;  // resolved: true=bound, false=declined or never asked
   private _pendingSend: { editor: Editor; paneId: string; label: string } | null = null;
+  private _recording: RecordingSession | null = null;
+  private _recordingStart: number = 0;
+  private _recordingTimer: ReturnType<typeof setInterval> | null = null;
+  private _recordingMode: string = 'NORMAL';
+  private _sttPreviewText: string = '';
+  private _sttPreviewEditor: Editor | null = null;
+  private _sttPreviewMode: string = 'NORMAL';
+  private _sttSelectEditor: Editor | null = null;
+  private _sttSelectIdx: number = 0;
 
   constructor(dir: string) {
     this.dir = dir;
@@ -276,6 +288,18 @@ export class App {
       this._handleSelectKey(key);
       return;
     }
+    if (this.state === AppState.RECORDING) {
+      this._handleRecordingKey(key);
+      return;
+    }
+    if (this.state === AppState.STT_PREVIEW) {
+      this._handleSttPreviewKey(key);
+      return;
+    }
+    if (this.state === AppState.STT_SELECT) {
+      this._handleSttSelectKey(key);
+      return;
+    }
     if (this.state === AppState.LIST) {
       if (this.currentView instanceof ListView) {
         this.currentView.handleKey(key);
@@ -325,6 +349,8 @@ export class App {
     });
     editor.on('send', () => this._handleSend(editor));
     editor.on('list', () => this._showList());
+    editor.on('record', () => this._startRecording(editor));
+    editor.on('stt-models', () => this._showSttModelSelector(editor));
     this.currentView = editor;
     editor.render();
   }
@@ -574,6 +600,274 @@ export class App {
     this.state = AppState.WAIT_KEY;
     this._waitCallback = callback;
     this._waitEnterOnly = true;
+  }
+
+  // --- STT Recording ---
+
+  private _startRecording(editor: Editor): void {
+    const model = getDefaultModel();
+    if (!model) {
+      this.screen.drawError('No STT model. Run: note stt install <url>');
+      this._waitForAnyKey(() => {
+        editor.mode = 'NORMAL';
+        editor.commandBuf = '';
+        editor.render();
+      });
+      return;
+    }
+
+    const recorderTool = detectRecorder();
+    if (!recorderTool) {
+      this.screen.drawError('No recording tool. Install sox, arecord, or ffmpeg.');
+      this._waitForAnyKey(() => {
+        editor.mode = 'NORMAL';
+        editor.commandBuf = '';
+        editor.render();
+      });
+      return;
+    }
+
+    try {
+      this._recording = startRecording();
+    } catch (e: unknown) {
+      this.screen.drawError(`Recording failed: ${e instanceof Error ? e.message : e}`);
+      this._waitForAnyKey(() => {
+        editor.mode = 'NORMAL';
+        editor.commandBuf = '';
+        editor.render();
+      });
+      return;
+    }
+
+    this._recordingStart = Date.now();
+    this._recordingMode = editor.mode;
+    this.state = AppState.RECORDING;
+
+    // Timer updates command line every 500ms
+    this._recordingTimer = setInterval(() => {
+      if (this.state !== AppState.RECORDING) return;
+      const elapsed = ((Date.now() - this._recordingStart) / 1000).toFixed(1);
+      this.screen.drawCommandLine(` Recording via ${getRecorderLabel(recorderTool)}... ${elapsed}s`);
+    }, 500);
+
+    this.screen.drawStatusBar('RECORDING', 'Enter:stop  Esc:cancel', false);
+    this.screen.drawCommandLine(` Recording via ${getRecorderLabel(recorderTool)}... 0.0s`);
+    this.screen.hideCursor();
+  }
+
+  private _stopRecording(): void {
+    if (!this._recording) return;
+    const audioPath = this._recording.outputPath;
+    if (this._recordingTimer) {
+      clearInterval(this._recordingTimer);
+      this._recordingTimer = null;
+    }
+
+    this.screen.drawCommandLine(' Transcribing...');
+    this.screen.drawStatusBar('STT', 'Processing...', false);
+
+    // Wait for recorder process to exit before transcribing (WAV flush)
+    this._recording.stop(() => this._runTranscription(audioPath));
+    this._recording = null;
+  }
+
+  private _runTranscription(audioPath: string): void {
+    const _dbg = require('path').join(require('os').homedir(), '.note', 'stt-debug.log');
+    require('fs').appendFileSync(_dbg, `ENTER _runTranscription audioPath=${audioPath}\n`);
+    const model = getDefaultModel()!;
+    const adapter = getAdapter(model.backend);
+
+    let result: TranscriptionResult;
+    try {
+      result = adapter!.transcribe(audioPath, model);
+    } catch (e: unknown) {
+      this.screen.drawError(`Transcription failed: ${e instanceof Error ? e.message : e}`);
+      this._waitForAnyKey(() => this._cancelRecording());
+      return;
+    }
+
+    // Clean up temp audio file
+    try {
+      const { unlinkSync } = fs;
+      unlinkSync(audioPath);
+    } catch { /* ignore */ }
+
+    if (result.error || !result.text.trim()) {
+      this.screen.drawError(result.error || 'No speech detected.');
+      this._waitForAnyKey(() => this._cancelRecording());
+      return;
+    }
+
+    this._sttPreviewText = result.text;
+    this._sttPreviewEditor = this.currentView as Editor;
+    this._sttPreviewMode = this._recordingMode;
+    this.state = AppState.STT_PREVIEW;
+
+    // Show preview on command line (truncated to screen width)
+    const preview = result.text.length > this.screen.cols - 4
+      ? result.text.slice(0, this.screen.cols - 5) + '...'
+      : result.text;
+    this.screen.drawStatusBar('STT PREVIEW', 'Enter:insert  Esc:cancel', false);
+    this.screen.drawCommandLine(` ${ANSI.fg.gray}${preview}${ANSI.reset}`);
+    this.screen.hideCursor();
+  }
+
+  private _cancelRecording(): void {
+    if (this._recording) {
+      this._recording.stop();
+      // Clean up temp file
+      try { fs.unlinkSync(this._recording.outputPath); } catch { /* ignore */ }
+      this._recording = null;
+    }
+    if (this._recordingTimer) {
+      clearInterval(this._recordingTimer);
+      this._recordingTimer = null;
+    }
+    this.state = AppState.EDITOR;
+    if (this.currentView instanceof Editor) {
+      this.currentView.mode = this._recordingMode as 'NORMAL' | 'INSERT' | 'COMMAND' | 'FILE_SELECT';
+      this.currentView.commandBuf = '';
+      this.currentView.render();
+    }
+  }
+
+  private _handleRecordingKey(key: string): void {
+    if (key === '\r') {
+      this._stopRecording();
+    } else if (key === '\x1b') {
+      this._cancelRecording();
+    }
+  }
+
+  private _handleSttPreviewKey(key: string): void {
+    if (key === '\r') {
+      // Confirm: insert text at cursor
+      const editor = this._sttPreviewEditor;
+      if (editor) {
+        editor.mode = this._sttPreviewMode as 'NORMAL' | 'INSERT' | 'COMMAND' | 'FILE_SELECT';
+        // Switch to INSERT mode before inserting, then back to previous mode
+        if (editor.mode === 'NORMAL') {
+          editor.mode = 'INSERT';
+        }
+        editor.insertTextAtCursor(this._sttPreviewText);
+        if (this._sttPreviewMode === 'NORMAL') {
+          editor.mode = 'NORMAL';
+        }
+        editor.commandBuf = '';
+        editor.render();
+      }
+      this._sttPreviewText = '';
+      this._sttPreviewEditor = null;
+      this.state = AppState.EDITOR;
+    } else if (key === '\x1b') {
+      // Cancel: discard
+      const editor = this._sttPreviewEditor;
+      if (editor) {
+        editor.mode = this._sttPreviewMode as 'NORMAL' | 'INSERT' | 'COMMAND' | 'FILE_SELECT';
+        editor.commandBuf = '';
+        editor.render();
+      }
+      this._sttPreviewText = '';
+      this._sttPreviewEditor = null;
+      this.state = AppState.EDITOR;
+    }
+  }
+
+  // --- STT Model Selector ---
+
+  private _showSttModelSelector(editor: Editor): void {
+    const models = getInstalledModels();
+    if (models.length === 0) {
+      this.screen.drawError('No STT models installed. Run: note stt install <url>');
+      this._waitForAnyKey(() => {
+        editor.mode = 'NORMAL';
+        editor.commandBuf = '';
+        editor.render();
+      });
+      return;
+    }
+    if (models.length === 1) {
+      // Only one model, nothing to select
+      this.screen.drawSuccess(`Only one model: ${models[0].name}`);
+      this._waitForAnyKey(() => {
+        editor.mode = 'NORMAL';
+        editor.commandBuf = '';
+        editor.render();
+      });
+      return;
+    }
+
+    this._sttSelectEditor = editor;
+    this._sttSelectIdx = 0;
+    this.state = AppState.STT_SELECT;
+    this._renderSttModelSelector();
+  }
+
+  private _renderSttModelSelector(): void {
+    const models = getInstalledModels();
+    const config = require('./stt/registry').loadModelsConfig();
+
+    for (let r = 2; r <= this.screen.rows - 2; r++) {
+      this.screen.clearRow(r);
+    }
+
+    const titleRow = Math.floor((this.screen.rows - 2 - models.length) / 2) + 1;
+    this.screen.writeAt(titleRow, 1, `${ANSI.bold}Select STT Model${ANSI.reset}`);
+
+    for (let i = 0; i < models.length; i++) {
+      const row = titleRow + 1 + i;
+      const cursor = i === this._sttSelectIdx ? `${ANSI.fg.cyan}>${ANSI.reset}` : ' ';
+      const highlight = i === this._sttSelectIdx ? ANSI.bold : '';
+      const isDefault = models[i].id === config.defaultModel ? ' [default]' : '';
+      const sizeMB = (models[i].sizeBytes / 1024 / 1024).toFixed(0);
+      this.screen.writeAt(row, 1,
+        `${cursor} ${ANSI.fg.cyan}${i + 1}${ANSI.reset}) ${highlight}${models[i].name}${ANSI.reset}${ANSI.dim} (${models[i].backend} ${sizeMB}MB)${isDefault}${ANSI.reset}`
+      );
+    }
+
+    this.screen.drawStatusBar('SELECT', 'j/k:navigate  Enter:select  Esc:cancel');
+    this.screen.drawCommandLine('');
+    this.screen.hideCursor();
+  }
+
+  private _handleSttSelectKey(key: string): void {
+    const models = getInstalledModels();
+    if (key === '\x1b') {
+      this.state = AppState.EDITOR;
+      if (this._sttSelectEditor) {
+        this._sttSelectEditor.mode = 'NORMAL';
+        this._sttSelectEditor.commandBuf = '';
+        this._sttSelectEditor.render();
+      }
+      return;
+    }
+    if (key === 'j' || key === '\x1b[B') {
+      this._sttSelectIdx = (this._sttSelectIdx + 1) % models.length;
+      this._renderSttModelSelector();
+      return;
+    }
+    if (key === 'k' || key === '\x1b[A') {
+      this._sttSelectIdx = (this._sttSelectIdx - 1 + models.length) % models.length;
+      this._renderSttModelSelector();
+      return;
+    }
+    if (key === '\r') {
+      const model = models[this._sttSelectIdx];
+      const { setDefaultModel } = require('./stt/registry');
+      setDefaultModel(model.id);
+      this.state = AppState.EDITOR;
+      if (this._sttSelectEditor) {
+        this._sttSelectEditor.mode = 'NORMAL';
+        this._sttSelectEditor.commandBuf = '';
+        this._sttSelectEditor.render();
+      }
+      this.screen.drawSuccess(`Default model: ${model.name}`);
+      this._waitForAnyKey(() => {
+        if (this._sttSelectEditor) {
+          this._sttSelectEditor.render();
+        }
+      });
+    }
   }
 
   private _quit(): never {

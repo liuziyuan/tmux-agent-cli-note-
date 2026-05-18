@@ -14,6 +14,9 @@ const DEFAULT_CONFIG: Config = {
   hooks: {
     claude: { bound: null },
   },
+  stt: {
+    language: 'auto',
+  },
 };
 
 function isValidCursorStyle(value: unknown): value is CursorStyle {
@@ -60,6 +63,12 @@ export function loadConfig(): Config {
       }
     }
   }
+  if (typeof obj.stt === 'object' && obj.stt !== null) {
+    const stt = obj.stt as Record<string, unknown>;
+    if (typeof stt.language === 'string' && stt.language.length > 0) {
+      config.stt.language = stt.language;
+    }
+  }
 
   return config;
 }
@@ -71,6 +80,16 @@ export function saveConfig(config: Config): void {
 
 export function isHooksBound(): boolean | null {
   return loadConfig().hooks.claude.bound;
+}
+
+export function getSttLanguage(): string {
+  return loadConfig().stt.language;
+}
+
+export function setSttLanguage(language: string): void {
+  const config = loadConfig();
+  config.stt.language = language;
+  saveConfig(config);
 }
 
 export function setHooksBound(agent: string, value: boolean): void {

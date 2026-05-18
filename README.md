@@ -12,6 +12,7 @@ A vim-like brainstorm note tool that runs inside tmux. Write notes, then send th
 - **CJK friendly** — proper display width handling for Chinese/Japanese/Korean characters
 - **Zero dependencies** — built with Node.js built-in modules only
 - **Session tracking** — links notes to Claude Code sessions via tmux hooks, shows session status in list view
+- **Speech-to-text (STT)** — optional voice input via whisper.cpp, record and transcribe directly in the editor
 
 ## Requirements
 
@@ -43,6 +44,42 @@ note setup-hooks
 
 Install the SessionStart hook into `~/.claude/settings.json` to enable session tracking. This hook writes the Claude Code session ID to a tmux pane option, allowing notes to be linked to specific sessions.
 
+### `note stt` — Manage STT (Speech-to-Text) models
+
+```bash
+note stt install <url> [--backend <backend>]  # Download and register a model
+note stt list                                 # List installed models
+note stt remove <id>                          # Delete a model
+note stt default <id>                         # Set default model
+note stt language [<code>]                    # Get/set transcription language (e.g. zh, en, auto)
+note stt check                                # Check available tools
+```
+
+#### Setup (one-time)
+
+1. **Install a recording tool** (pick one):
+   ```bash
+   brew install sox          # macOS / Linux (recommended)
+   sudo apt install sox      # Linux
+   sudo apt install ffmpeg   # Linux alternative
+   ```
+
+2. **Install whisper.cpp** (inference engine):
+   ```bash
+   brew install whisper-cpp  # macOS (Metal GPU acceleration)
+   # Linux: build from https://github.com/ggerganov/whisper.cpp
+   ```
+
+3. **Download a model**:
+   ```bash
+   note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+   ```
+
+4. **Verify**:
+   ```bash
+   note stt check
+   ```
+
 ## Usage
 
 Run `note` inside a tmux pane:
@@ -60,6 +97,10 @@ note
 | COMMAND | Type commands after `:`. Press `Enter` to execute. |
 | LIST | Browse all notes in the current directory. |
 | SELECT | Choose which AI agent to send to (when multiple found). |
+| RECORDING | Voice recording in progress (STT). |
+| STT PREVIEW | Review transcribed text before inserting. |
+
+In INSERT mode, press `Ctrl+R` to start voice recording.
 
 ### NORMAL Mode Keys
 
@@ -76,6 +117,7 @@ note
 | `A` | Append at end of line, enter INSERT |
 | `o` | Open new line below, enter INSERT |
 | `O` | Open new line above, enter INSERT |
+| `;r` | Start voice recording (STT) |
 
 ### COMMAND Mode Keys
 
@@ -85,6 +127,8 @@ note
 | `:q` | Quit editor |
 | `:w` | Save note |
 | `:ls` | Return to note list |
+| `:stt` | Start voice recording (STT) |
+| `:stt-models` | Select default STT model |
 
 ### File Reference (`@@`)
 
@@ -121,6 +165,14 @@ Selected paths are inserted as `@path/to/file`. Backspacing to the `/` after `@p
    - Press `n` to skip (won't prompt again)
 
 Text is pasted into the agent's input box. It is **not** auto-submitted — you can review and edit before pressing Enter in the agent pane.
+
+### STT (Speech-to-Text) Flow
+
+1. Press `;r` (NORMAL), `Ctrl+R` (INSERT), or `:stt` (COMMAND) to start recording
+2. Status bar shows red `-- RECORDING --` with elapsed time
+3. Press `Enter` to stop recording and transcribe, `Esc` to cancel
+4. Status bar shows `-- STT PREVIEW --` with transcribed text preview
+5. Press `Enter` to insert text at cursor, `Esc` to discard
 
 ## Data Storage
 

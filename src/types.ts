@@ -103,12 +103,17 @@ export interface Config {
   hooks: {
     claude: AgentHooks;
   };
+  stt: {
+    language: string;  // 'auto' = let whisper detect, or ISO code e.g. 'zh', 'en'
+  };
 }
 
 export interface EditorEvents {
   quit: [];
   send: [];
   list: [];
+  record: [];
+  'stt-models': [];
 }
 
 export interface ListViewEvents {
@@ -125,9 +130,12 @@ export interface MouseEvent {
 }
 
 export const enum AppState {
-  LIST    = 'LIST',
-  EDITOR  = 'EDITOR',
-  CONFIRM = 'CONFIRM',
-  WAIT_KEY = 'WAIT_KEY',
-  SELECT  = 'SELECT',
+  LIST         = 'LIST',
+  EDITOR       = 'EDITOR',
+  CONFIRM      = 'CONFIRM',
+  WAIT_KEY     = 'WAIT_KEY',
+  SELECT       = 'SELECT',
+  RECORDING    = 'RECORDING',
+  STT_PREVIEW  = 'STT_PREVIEW',
+  STT_SELECT   = 'STT_SELECT',
 }

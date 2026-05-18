@@ -106,6 +106,7 @@ export class Editor extends EventEmitter {
   scrollOffset: number;
   commandBuf: string;
   pendingDelete: boolean;
+  pendingSemicolon: boolean;
   private _insertCursorStyle: CursorStyle;
   private _tmuxMouseOn: boolean;
   private _filePicker: FilePicker | null = null;
@@ -134,6 +135,7 @@ export class Editor extends EventEmitter {
     this.scrollOffset = 0;
     this.commandBuf = '';
     this.pendingDelete = false; // for dd
+    this.pendingSemicolon = false; // for ;r
     this._insertCursorStyle = insertCursorStyle;
     this._tmuxMouseOn = tmuxMouseOn ?? false;
 
@@ -220,6 +222,12 @@ export class Editor extends EventEmitter {
   }
 
   private _handleNormal(key: string): void {
+    // ;r: start recording
+    if (key === 'r' && this.pendingSemicolon) {
+      this.pendingSemicolon = false;
+      this.emit('record');
+      return;
+    }
     // dd: delete line
     if (key === 'd' && this.pendingDelete) {
       this.pendingDelete = false;
@@ -239,6 +247,7 @@ export class Editor extends EventEmitter {
     }
     this.pendingDelete = false;
     this._pendingYank = false;
+    this.pendingSemicolon = false;
 
     switch (key) {
       case '0':
@@ -312,6 +321,9 @@ export class Editor extends EventEmitter {
       case 'd':
         this.pendingDelete = true;
         break;
+      case ';':
+        this.pendingSemicolon = true;
+        break;
       case 'A':
         this.cursor.col = (this.lines[this.cursor.row] || '').length;
         this._setMode(EditorMode.INSERT);
@@ -372,6 +384,12 @@ export class Editor extends EventEmitter {
         this.render();
         this._scheduleSave();
       }
+      return;
+    }
+
+    if (key === '\x12') {
+      // Ctrl+R: start recording
+      this.emit('record');
       return;
     }
 
@@ -582,6 +600,13 @@ export class Editor extends EventEmitter {
       case 'ls':
         this._save();
         this.emit('list');
+        break;
+      case 'stt':
+        this.emit('record');
+        break;
+      case 'stt-models':
+        this._save();
+        this.emit('stt-models');
         break;
       default:
         this.screen.drawCommandLine('');
@@ -799,6 +824,14 @@ export class Editor extends EventEmitter {
       this.cursor.col = pasteLines[lastIdx].length;
     }
     this._adjustScroll();
+  }
+
+  insertTextAtCursor(text: string): void {
+    this._pushUndo();
+    this._insertText(text);
+    this._adjustScroll();
+    this.render();
+    this._scheduleSave();
   }
 
   private _backspace(): void {
@@ -1309,11 +1342,11 @@ export class Editor extends EventEmitter {
     const mode = this.mode;
     let hint = '';
     if (mode === EditorMode.NORMAL) {
-      hint = 'i:insert  q:quit  h/j/k/l:move  x:del  dd:del line  Ctrl-C:copy  Ctrl-V:paste  Ctrl-Z:undo  yy:yank';
+      hint = 'i:insert  q:quit  h/j/k/l:move  x:del  dd:del line  ;r:record  Ctrl-C:copy  Ctrl-V:paste  Ctrl-Z:undo  yy:yank';
     } else if (mode === EditorMode.INSERT) {
-      hint = 'Esc:normal  Ctrl-Z:undo  @@:file';
+      hint = 'Esc:normal  Ctrl-R:record  Ctrl-Z:undo  @@:file';
     } else if (mode === EditorMode.COMMAND) {
-      hint = 'Enter:exec  Esc:cancel  s:send  q:quit  ls:list';
+      hint = 'Enter:exec  Esc:cancel  s:send  q:quit  ls:list  stt:record';
     } else if (mode === EditorMode.FILE_SELECT) {
       hint = 'j/k:move  Enter:open  Tab:select  h/Backspace:back  Esc:cancel';
     }

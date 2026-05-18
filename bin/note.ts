@@ -25,6 +25,13 @@ Commands:
   update         Update to latest version
   setup-hooks    Install Claude Code hooks for session tracking
 
+STT Commands:
+  stt install <url> [--backend <b>]  Download and register STT model
+  stt list                           List installed models
+  stt remove <id>                    Delete a model
+  stt default <id>                   Set default model
+  stt check                          Check available tools (sox/ffmpeg/whisper-cpp)
+
 Options:
   -h, --help     Show help
   -v, --version  Show version`);
@@ -117,19 +124,25 @@ if (args[0] === 'setup-hooks') {
   process.exit(0);
 }
 
-// ── 未知命令提示 ──
-if (args.length > 0) {
+if (args[0] === 'stt') {
+  const { sttCli } = require('../src/stt/cli');
+  sttCli(args.slice(1)).then(() => process.exit(0)).catch((e: unknown) => {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  });
+} else if (args.length > 0) {
+  // ── 未知命令提示 ──
   console.log(`Unknown command: ${args[0]}`);
   console.log('Use `note -h` for help.');
   process.exit(1);
-}
+} else {
+  // ── 正常启动（需要 tmux） ──
+  if (!process.env.TMUX) {
+    process.stderr.write('Error: note must be run inside tmux.\n');
+    process.exit(1);
+  }
 
-// ── 正常启动（需要 tmux） ──
-if (!process.env.TMUX) {
-  process.stderr.write('Error: note must be run inside tmux.\n');
-  process.exit(1);
+  const dir = process.cwd();
+  const app = new App(dir);
+  app.run();
 }
-
-const dir = process.cwd();
-const app = new App(dir);
-app.run();

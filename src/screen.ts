@@ -110,6 +110,10 @@ export class Screen {
       modeLabel = `${ANSI.fg.cyan} -- LIST --${ANSI.reset}`;
     } else if (mode === 'FILE_SELECT') {
       modeLabel = `${ANSI.fg.magenta}${ANSI.bold} -- FILE PICKER --${ANSI.reset}`;
+    } else if (mode === 'RECORDING') {
+      modeLabel = `${ANSI.fg.red}${ANSI.bold} -- RECORDING --${ANSI.reset}`;
+    } else if (mode === 'STT PREVIEW') {
+      modeLabel = `${ANSI.fg.cyan}${ANSI.bold} -- STT PREVIEW --${ANSI.reset}`;
     }
     const hintText = hint ? `${ANSI.dim}${hint}${ANSI.reset}` : '';
     let mouseLabel = '';
