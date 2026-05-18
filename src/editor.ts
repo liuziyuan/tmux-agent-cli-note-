@@ -1,7 +1,7 @@
 'use strict';
 
 import { EventEmitter } from 'events';
-import { basename, relative } from 'path';
+import { basename, relative, resolve } from 'path';
 import { Cursor, EditorEvents, CursorStyle, MouseEvent } from './types';
 import { ANSI } from './screen';
 import type { Screen } from './screen';
@@ -367,9 +367,22 @@ export class Editor extends EventEmitter {
 
     if (key === '\x7f' || key === '\b') {
       // Backspace
-      this._pushUndo();
       if (!this._deleteSelection()) {
+        const line = this.lines[this.cursor.row];
+        const beforeCursor = line.slice(0, this.cursor.col);
+        const atMatch = beforeCursor.match(/@(.+\/)$/);
+        if (atMatch) {
+          const dirPath = resolve(this.store.dir, atMatch[1]);
+          const atIdx = beforeCursor.lastIndexOf('@');
+          this.lines[this.cursor.row] = line.slice(0, atIdx) + line.slice(this.cursor.col);
+          this.cursor.col = atIdx;
+          this._openFilePicker(dirPath);
+          return;
+        }
+        this._pushUndo();
         this._backspace();
+      } else {
+        this._pushUndo();
       }
       this.render();
       this._scheduleSave();
@@ -555,17 +568,18 @@ export class Editor extends EventEmitter {
     this.render();
   }
 
-  private _openFilePicker(): void {
+  private _openFilePicker(initialDir?: string): void {
     const savedCursor = { ...this.cursor };
-    this._filePicker = new FilePicker(this.screen, this.store.dir);
+    this._filePicker = new FilePicker(this.screen, this.store.dir, initialDir);
 
     this._filePicker.on('select', (relativePath: string) => {
       this._pushUndo();
       this.cursor = { ...savedCursor };
       const line = this.lines[this.cursor.row] || '';
       const col = Math.min(this.cursor.col, line.length);
-      this.lines[this.cursor.row] = line.slice(0, col) + relativePath + line.slice(col);
-      this.cursor.col = col + relativePath.length;
+      const inserted = '@' + relativePath;
+      this.lines[this.cursor.row] = line.slice(0, col) + inserted + line.slice(col);
+      this.cursor.col = col + inserted.length;
       this._filePicker = null;
       this._setMode(EditorMode.INSERT);
     });
@@ -1271,7 +1285,7 @@ export class Editor extends EventEmitter {
     } else if (mode === EditorMode.COMMAND) {
       hint = 'Enter:exec  Esc:cancel  s:send  q:quit  ls:list';
     } else if (mode === EditorMode.FILE_SELECT) {
-      hint = 'j/k:move  Enter:open/select  h/Backspace:back  Esc:cancel';
+      hint = 'j/k:move  Enter:open  Tab:select  h/Backspace:back  Esc:cancel';
     }
     this.screen.drawStatusBar(mode, hint, this._tmuxMouseOn);
 

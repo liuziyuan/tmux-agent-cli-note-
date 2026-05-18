@@ -40,12 +40,15 @@ export class FilePicker extends EventEmitter {
     return super.on(event, listener);
   }
 
-  constructor(screen: Screen, rootDir: string) {
+  constructor(screen: Screen, rootDir: string, initialDir?: string) {
     super();
     this.screen = screen;
     this.rootDir = rootDir;
     this.currentDir = rootDir;
     this._loadEntries();
+    if (initialDir && initialDir.startsWith(rootDir)) {
+      this._navigateTo(initialDir);
+    }
   }
 
   handleKey(key: string): void {
@@ -76,6 +79,14 @@ export class FilePicker extends EventEmitter {
       } else {
         this.emit('select', entry.relativePath);
       }
+      return;
+    }
+
+    if (key === '\t') {
+      const entry = this.entries[this.selectedIndex];
+      if (!entry) return;
+      const p = entry.isDir ? entry.relativePath + '/' : entry.relativePath;
+      this.emit('select', p);
       return;
     }
 
