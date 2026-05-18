@@ -56,10 +56,12 @@ export class Screen {
     process.stdin.setEncoding('utf-8');
     process.stdout.write(ANSI.hideCursor);
     process.stdout.write(ANSI.enableMouseTracking);
+    process.stdout.write('\x1b[?2004h');
     this.clear();
   }
 
   destroy(): void {
+    process.stdout.write('\x1b[?2004l');
     process.stdout.write(ANSI.disableMouseTracking);
     process.stdout.write(ANSI.resetCursorStyle);
     process.stdout.write(ANSI.showCursor);

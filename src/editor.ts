@@ -117,6 +117,8 @@ export class Editor extends EventEmitter {
   private _undoStack: { lines: string[]; cursor: Cursor; scrollOffset: number; selection: { startRow: number; startCol: number; endRow: number; endCol: number } | null }[] = [];
   private _undoDepth: number = 50;
   private _saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private _pasting: boolean = false;
+  private _pasteBuf: string = '';
 
   // Re-export for type checking
   static ANSI = ANSI;
@@ -175,6 +177,34 @@ export class Editor extends EventEmitter {
   }
 
   handleKey(key: string): void {
+    // Bracket paste mode
+    if (key === '\x1b[200~') {
+      this._pasting = true;
+      this._pasteBuf = '';
+      if (this.mode === EditorMode.NORMAL) {
+        this._setMode(EditorMode.INSERT);
+      }
+      return;
+    }
+    if (key === '\x1b[201~') {
+      this._pasting = false;
+      if (this._pasteBuf) {
+        const text = this._pasteBuf.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+        this._pushUndo();
+        this._deleteSelection();
+        this._insertText(text);
+        this._adjustScroll();
+        this.render();
+        this._scheduleSave();
+      }
+      this._pasteBuf = '';
+      return;
+    }
+    if (this._pasting) {
+      this._pasteBuf += key;
+      return;
+    }
+
     if (this.mode === EditorMode.NORMAL) {
       this._handleNormal(key);
     } else if (this.mode === EditorMode.INSERT) {
@@ -389,7 +419,7 @@ export class Editor extends EventEmitter {
       return;
     }
 
-    if (key === '\r') {
+    if (key === '\r' || key === '\n') {
       // Enter
       this._pushUndo();
       this._deleteSelection();
