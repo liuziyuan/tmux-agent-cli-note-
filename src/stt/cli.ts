@@ -90,7 +90,13 @@ export async function sttCli(args: string[]): Promise<void> {
       const lang = args[1];
       if (!lang) {
         console.log(`Current STT language: ${getSttLanguage()}`);
-        console.log('Set with: note stt language <code>  (e.g. zh, en, auto)');
+        console.log('Set with: note stt language <code>  (e.g. zh-cn, zh-tw, en, auto)');
+      } else if (lang === 'zh') {
+        console.error('Use zh-cn (Simplified) or zh-tw (Traditional) instead of zh.');
+        process.exit(1);
+      } else if (!/^(auto|[a-z]{2,3}(-[a-z]{2})?)$/.test(lang)) {
+        console.error(`Invalid language code: "${lang}". Examples: zh-cn, zh-tw, en, ja, auto`);
+        process.exit(1);
       } else {
         setSttLanguage(lang);
         console.log(`STT language set to: ${lang}`);
@@ -118,6 +124,6 @@ Commands:
   list                           List installed models
   remove <id>                    Delete a model
   default <id>                   Set default model
-  language [<code>]              Get/set global transcription language (e.g. zh, en, auto)
+  language [<code>]              Get/set global transcription language (e.g. zh-cn, zh-tw, en, auto)
   check                          Check available tools`);
 }

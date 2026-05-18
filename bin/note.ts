@@ -26,10 +26,11 @@ Commands:
   setup-hooks    Install Claude Code hooks for session tracking
 
 STT Commands:
-  stt install <url> [--backend <b>]  Download and register STT model
+  stt install <url> [--backend <b>] [--language <lang>]  Download and register STT model
   stt list                           List installed models
   stt remove <id>                    Delete a model
   stt default <id>                   Set default model
+  stt language [<code>]              Get/set transcription language (zh-cn, zh-tw, en, auto)
   stt check                          Check available tools (sox/ffmpeg/whisper-cpp)
 
 Options:

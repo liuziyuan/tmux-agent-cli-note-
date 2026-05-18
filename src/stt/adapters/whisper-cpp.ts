@@ -5,6 +5,13 @@ import { SttAdapter } from './base';
 import { SttModelMeta, TranscriptionResult } from '../types';
 import { getSttLanguage } from '../../config';
 
+function resolveLanguage(lang: string | undefined): { whisperLang?: string; prompt?: string } {
+  if (!lang) return {};
+  if (lang === 'zh-cn') return { whisperLang: 'zh', prompt: '以下是普通话的句子。' };
+  if (lang === 'zh-tw') return { whisperLang: 'zh', prompt: '以下是繁體中文的句子。' };
+  return { whisperLang: lang };
+}
+
 export class WhisperCppAdapter implements SttAdapter {
   readonly backend = 'whisper-cpp';
   readonly requiredTools = ['whisper-cli'];
@@ -36,9 +43,11 @@ export class WhisperCppAdapter implements SttAdapter {
       const effectiveLang = (model.language && model.language !== 'multi')
         ? model.language
         : (globalLang !== 'auto' ? globalLang : undefined);
-      const langFlag = effectiveLang ? ` --language ${effectiveLang}` : '';
+      const { whisperLang, prompt } = resolveLanguage(effectiveLang);
+      const langFlag = whisperLang ? ` --language ${whisperLang}` : '';
+      const promptFlag = prompt ? ` --prompt "${prompt}"` : '';
       const output = execSync(
-        `${cmd} -m "${model.filePath}" -f "${audioPath}" -np${langFlag}`,
+        `${cmd} -m "${model.filePath}" -f "${audioPath}" -np${langFlag}${promptFlag}`,
         { encoding: 'utf8', timeout: 120_000, stdio: 'pipe' }
       );
       // Strip whisper-cli timestamp prefixes: [00:00:00.000 --> 00:00:05.000]
