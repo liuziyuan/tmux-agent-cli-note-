@@ -6,12 +6,22 @@ import * as fs from 'fs';
 import { SttModelMeta, SttModelsConfig } from './types';
 import { SttAdapter } from './adapters/base';
 import { WhisperCppAdapter } from './adapters/whisper-cpp';
+import { SenseVoiceAdapter } from './adapters/sensevoice';
+import { FasterWhisperAdapter } from './adapters/faster-whisper';
+import { VoskAdapter } from './adapters/vosk';
+import { ParaformerAdapter } from './adapters/paraformer';
+import { MacOSSpeechAdapter } from './adapters/macos-speech';
 
 const MODELS_DIR = path.join(os.homedir(), '.note', 'models');
 const CONFIG_PATH = path.join(os.homedir(), '.note-models.json');
 
 const adapters: SttAdapter[] = [
   new WhisperCppAdapter(),
+  new SenseVoiceAdapter(),
+  new FasterWhisperAdapter(),
+  new VoskAdapter(),
+  new ParaformerAdapter(),
+  new MacOSSpeechAdapter(),
 ];
 
 export function getAdapters(): SttAdapter[] {

@@ -47,12 +47,46 @@ Install the SessionStart hook into `~/.claude/settings.json` to enable session t
 ### `note stt` — Manage STT (Speech-to-Text) models
 
 ```bash
-note stt install <url> [--backend <backend>]  # Download and register a model
-note stt list                                 # List installed models
-note stt remove <id>                          # Delete a model
-note stt default <id>                         # Set default model
-note stt language [<code>]                    # Get/set transcription language (e.g. zh, en, auto)
-note stt check                                # Check available tools
+note stt install <url> [--backend <backend>] [--language <lang>]
+note stt list
+note stt remove <id>
+note stt default <id>
+note stt language [<code>]
+note stt check
+```
+
+| Subcommand | Description |
+|------------|-------------|
+| `install` | Download and register a model from URL |
+| `list` | List installed models (shows id, backend, size, language; `[default]` marks active model) |
+| `remove <id>` | Delete a model by id (the filename shown by `list`) |
+| `default <id>` | Set default model by id |
+| `language [<code>]` | Get or set transcription language (`zh-cn`, `zh-tw`, `en`, `auto`, …). Omit code to show current. |
+| `check` | Check if required tools (sox/ffmpeg, whisper-cpp) are available |
+
+**Examples:**
+
+```bash
+# Install a multilingual model
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+
+# Install with specific language (zh-cn = Simplified, zh-tw = Traditional)
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin --language zh-cn
+
+# List installed models
+note stt list
+# Output:
+#   ggml-small.bin [default]
+#     backend: whisper-cpp  size: 465.0MB  lang: multi
+
+# Set default model (id is the filename from `list`)
+note stt default ggml-small.bin
+
+# Set transcription language
+note stt language zh-cn  # Simplified Chinese
+note stt language zh-tw  # Traditional Chinese
+note stt language en
+note stt language        # prints: Current STT language: zh-cn
 ```
 
 #### Setup (one-time)
@@ -79,6 +113,17 @@ note stt check                                # Check available tools
    ```bash
    note stt check
    ```
+
+#### Supported backends
+
+| Backend | Status | File format | Dependency |
+|---------|--------|-------------|------------|
+| **whisper.cpp** | ✅ Built-in | `.bin` / `.gguf` | `whisper-cli` binary |
+| **Vosk** | 🔧 Extensible | `.zip` | Python `vosk` package |
+| **faster-whisper** | 🔧 Extensible | `.bin` | Python `faster-whisper` package |
+| **Moonshine** | 🔧 Extensible | model dir | Python `moonshine` package |
+
+whisper.cpp is the only backend available out of the box. The adapter interface (`SttAdapter`) makes it straightforward to add others — one new file in `src/stt/adapters/` and one line in the registry.
 
 ## Usage
 

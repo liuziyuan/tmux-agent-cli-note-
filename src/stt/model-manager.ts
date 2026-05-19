@@ -52,6 +52,24 @@ export async function installModel(sourceUrl: string, backendOverride?: string, 
     throw new Error(`Unknown backend: ${backend}`);
   }
 
+  // Python-managed backends (e.g. sensevoice): model is a HF ID, not a downloaded file
+  if (adapter.modelFileExtension() === '') {
+    const id = sourceUrl.split('/').pop() || sourceUrl;
+    const model: SttModelMeta = {
+      id,
+      name: id,
+      backend,
+      sourceUrl,
+      filePath: sourceUrl,
+      installedAt: new Date().toISOString(),
+      sizeBytes: 0,
+      language: language || 'multi',
+    };
+    registerModel(model);
+    console.log(`Registered: ${model.name} [${backend}] (model downloaded by ${backend} on first use)`);
+    return model;
+  }
+
   const fileName = adapter.modelFileExtension() === path.extname(urlFileName)
     ? urlFileName
     : urlFileName.replace(/\.[^.]+$/, adapter.modelFileExtension());
@@ -61,13 +79,17 @@ export async function installModel(sourceUrl: string, backendOverride?: string, 
   await downloadFile(sourceUrl, destPath);
 
   const stat = fs.statSync(destPath);
-  const id = fileName;
+  let finalPath = destPath;
+  if (adapter.postInstall) {
+    finalPath = adapter.postInstall(destPath);
+  }
+  const id = path.basename(finalPath);
   const model: SttModelMeta = {
     id,
-    name: fileName.replace(/\.[^.]+$/, ''),
+    name: id.replace(/\.[^.]+$/, ''),
     backend,
     sourceUrl,
-    filePath: destPath,
+    filePath: finalPath,
     installedAt: new Date().toISOString(),
     sizeBytes: stat.size,
     language: language || 'multi',

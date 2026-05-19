@@ -8,4 +8,5 @@ export interface SttAdapter {
   isAvailable(): boolean;
   transcribe(audioPath: string, model: SttModelMeta): TranscriptionResult;
   modelFileExtension(): string;
+  postInstall?(downloadedPath: string): string;
 }

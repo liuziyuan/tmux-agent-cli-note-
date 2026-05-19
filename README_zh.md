@@ -47,12 +47,46 @@ note setup-hooks
 ### `note stt` — 管理 STT（语音转文字）模型
 
 ```bash
-note stt install <url> [--backend <后端>]  # 下载并注册模型
-note stt list                              # 列出已安装模型
-note stt remove <id>                       # 删除模型
-note stt default <id>                      # 设置默认模型
-note stt language [<code>]                 # 查看/设置转写语言（如 zh、en、auto）
-note stt check                             # 检查可用工具
+note stt install <url> [--backend <后端>] [--language <语言>]
+note stt list
+note stt remove <id>
+note stt default <id>
+note stt language [<code>]
+note stt check
+```
+
+| 子命令 | 说明 |
+|--------|------|
+| `install` | 从 URL 下载并注册模型 |
+| `list` | 列出已安装模型（显示 id、后端、大小、语言；`[default]` 标记当前模型） |
+| `remove <id>` | 按 id 删除模型（id 即 `list` 显示的文件名） |
+| `default <id>` | 按 id 设置默认模型 |
+| `language [<code>]` | 查看或设置转写语言（如 `zh-cn`、`zh-tw`、`en`、`auto`）。省略 code 显示当前值。 |
+| `check` | 检查所需工具（sox/ffmpeg、whisper-cpp）是否可用 |
+
+**示例：**
+
+```bash
+# 安装多语言模型
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+
+# 安装并指定语言（zh-cn = 简体，zh-tw = 繁体）
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin --language zh-cn
+
+# 列出已安装模型
+note stt list
+# 输出：
+#   ggml-small.bin [default]
+#     backend: whisper-cpp  size: 465.0MB  lang: multi
+
+# 设置默认模型（id 即 list 显示的文件名）
+note stt default ggml-small.bin
+
+# 设置转写语言
+note stt language zh-cn  # 简体中文
+note stt language zh-tw  # 繁体中文
+note stt language en
+note stt language        # 输出：Current STT language: zh-cn
 ```
 
 #### 一次性配置
@@ -79,6 +113,17 @@ note stt check                             # 检查可用工具
    ```bash
    note stt check
    ```
+
+#### 支持的后端
+
+| 后端 | 状态 | 文件格式 | 依赖 |
+|------|------|---------|------|
+| **whisper.cpp** | ✅ 内置 | `.bin` / `.gguf` | `whisper-cli` 二进制 |
+| **Vosk** | 🔧 可扩展 | `.zip` | Python `vosk` 包 |
+| **faster-whisper** | 🔧 可扩展 | `.bin` | Python `faster-whisper` 包 |
+| **Moonshine** | 🔧 可扩展 | 模型目录 | Python `moonshine` 包 |
+
+开箱即用仅支持 whisper.cpp。适配器接口（`SttAdapter`）设计简洁，新增后端只需在 `src/stt/adapters/` 下加一个文件并在注册表中加一行。
 
 ## 使用方法
 

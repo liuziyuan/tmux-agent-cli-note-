@@ -643,14 +643,23 @@ export class App {
     this._recordingMode = editor.mode;
     this.state = AppState.RECORDING;
 
-    // Timer updates command line every 500ms
+    const MAX_SECS = 60;
+    // Timer updates command line every 1s, auto-stops at MAX_SECS
     this._recordingTimer = setInterval(() => {
       if (this.state !== AppState.RECORDING) return;
-      const elapsed = ((Date.now() - this._recordingStart) / 1000).toFixed(1);
-      this.screen.drawCommandLine(` Recording via ${getRecorderLabel(recorderTool)}... ${elapsed}s`);
-    }, 500);
+      const elapsed = Math.floor((Date.now() - this._recordingStart) / 1000);
+      if (elapsed >= MAX_SECS) {
+        this._stopRecording();
+        return;
+      }
+      const warning = elapsed >= MAX_SECS - 5;
+      const timeStr = warning
+        ? `${ANSI.fg.yellow}${elapsed}s${ANSI.reset}`
+        : `${elapsed}s`;
+      this.screen.drawCommandLine(` Recording via ${getRecorderLabel(recorderTool)}... ${timeStr}`);
+    }, 1000);
 
-    this.screen.drawStatusBar('RECORDING', 'Enter:stop  Esc:cancel', false);
+    this.screen.drawStatusBar('RECORDING', 'Enter:stop  Esc:cancel');
     this.screen.drawCommandLine(` Recording via ${getRecorderLabel(recorderTool)}... 0.0s`);
     this.screen.hideCursor();
   }
@@ -664,7 +673,7 @@ export class App {
     }
 
     this.screen.drawCommandLine(' Transcribing...');
-    this.screen.drawStatusBar('STT', 'Processing...', false);
+    this.screen.drawStatusBar('STT', 'Processing...');
 
     // Wait for recorder process to exit before transcribing (WAV flush)
     this._recording.stop(() => this._runTranscription(audioPath));
@@ -672,8 +681,6 @@ export class App {
   }
 
   private _runTranscription(audioPath: string): void {
-    const _dbg = require('path').join(require('os').homedir(), '.note', 'stt-debug.log');
-    require('fs').appendFileSync(_dbg, `ENTER _runTranscription audioPath=${audioPath}\n`);
     const model = getDefaultModel()!;
     const adapter = getAdapter(model.backend);
 
@@ -707,7 +714,7 @@ export class App {
     const preview = result.text.length > this.screen.cols - 4
       ? result.text.slice(0, this.screen.cols - 5) + '...'
       : result.text;
-    this.screen.drawStatusBar('STT PREVIEW', 'Enter:insert  Esc:cancel', false);
+    this.screen.drawStatusBar('STT PREVIEW', 'Enter:insert  Esc:cancel');
     this.screen.drawCommandLine(` ${ANSI.fg.gray}${preview}${ANSI.reset}`);
     this.screen.hideCursor();
   }
