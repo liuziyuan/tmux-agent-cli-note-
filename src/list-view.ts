@@ -15,6 +15,7 @@ export class ListView extends EventEmitter {
   notes: NotePreview[];
   confirmDelete: boolean;
   private _scrollOffset: number;
+  private _showHelp: boolean = false;
 
   constructor(screen: Screen, store: Store) {
     super();
@@ -61,6 +62,19 @@ export class ListView extends EventEmitter {
   }
 
   handleKey(key: string): void {
+    if (this._showHelp) {
+      if (key === '\x1b' || key === 'q' || key === '?' || key === '\x0b') {
+        this._showHelp = false;
+        this.render();
+      }
+      return;
+    }
+    if (key === '?' || key === '\x0b') {
+      this._showHelp = true;
+      this.render();
+      return;
+    }
+
     if (this.confirmDelete) {
       if (key === 'y' || key === 'Y') {
         const note = this.notes[this.selectedIndex];
@@ -110,6 +124,16 @@ export class ListView extends EventEmitter {
           this.confirmDelete = true;
           this.render();
         }
+        break;
+      case 'G':
+        this.selectedIndex = Math.max(0, this.notes.length - 1);
+        this._adjustScroll();
+        this.render();
+        break;
+      case 'g':
+        this.selectedIndex = 0;
+        this._scrollOffset = 0;
+        this.render();
         break;
       case 'q':
         this.emit('quit');
@@ -207,13 +231,29 @@ export class ListView extends EventEmitter {
     }
 
     // Status bar
-    this.screen.drawStatusBar('LIST', '↵:edit  n:new  d:delete  j/k:move  q:quit');
+    this.screen.drawStatusBar('LIST', '?: help   ↵: edit   q: quit');
 
     // Command line area
     if (this.confirmDelete) {
       this.screen.drawConfirm('Delete this note? (y/n)');
     } else {
       this.screen.drawCommandLine('');
+    }
+
+    // Help overlay
+    if (this._showHelp) {
+      this.screen.hideCursor();
+      this.screen.drawHelpPanel([
+        '  LIST',
+        '    ↵              open / edit note',
+        '    n              new note',
+        '    d              delete  (confirm y/n)',
+        '    j / k          move down / up',
+        '    G / g          bottom / top',
+        '    q              quit',
+        '',
+        '  Esc  q  ?  Ctrl-K  to close',
+      ]);
     }
   }
 }

@@ -219,16 +219,19 @@ export class App {
 
   /** Parse X10 mouse: button/col/row bytes (each offset by 32) */
   private _parseX10Mouse(bBtn: number, bCol: number, bRow: number): MouseEvent | null {
-    const btnType = bBtn & 3; // 0=left, 1=middle, 2=right, 3=release
-    if (btnType === 3) {
-      return { row: bRow - 32, col: bCol - 32, type: 'release' };
-    }
-    if (btnType !== 0) return null;
     const col = bCol - 32;
     const row = bRow - 32;
-    const isMotion = (bBtn & 32) !== 0;
-    const type = isMotion ? 'drag' : 'press';
-    return { row, col, type };
+    const btn = bBtn - 32; // remove encoding offset
+    if (btn & 64) {
+      return { row, col, type: (btn & 1) ? 'wheel-down' : 'wheel-up' };
+    }
+    const btnType = btn & 3;
+    if (btnType === 3) {
+      return { row, col, type: 'release' };
+    }
+    if (btnType !== 0) return null;
+    const isMotion = (btn & 32) !== 0;
+    return { row, col, type: isMotion ? 'drag' : 'press' };
   }
 
   /** Find end of SGR mouse sequence starting after \x1b[< — returns index of M/m terminator */
@@ -247,11 +250,15 @@ export class App {
     const match = seq.match(/^\x1b\[<(\d+);(\d+);(\d+)(M|m)$/);
     if (!match) return null;
     const rawBtn = parseInt(match[1], 10);
-    const btnType = rawBtn & 3;
-    if (btnType !== 0) return null;
     const col = parseInt(match[2], 10);
     const row = parseInt(match[3], 10);
     const isRelease = match[4] === 'm';
+    if (rawBtn & 64) {
+      if (isRelease) return null;
+      return { row, col, type: (rawBtn & 1) ? 'wheel-down' : 'wheel-up' };
+    }
+    const btnType = rawBtn & 3;
+    if (btnType !== 0) return null;
     const isMotion = (rawBtn & 32) !== 0;
     let type: 'press' | 'drag' | 'release';
     if (isRelease) {

@@ -97,7 +97,7 @@ export class Screen {
     this.writeAt(1, 1, title);
   }
 
-  drawStatusBar(mode: string, hint?: string, mouseOn?: boolean, hooksBound?: boolean): void {
+  drawStatusBar(mode: string, hint?: string, mouseOn?: boolean, hooksBound?: boolean, position?: string): void {
     const row = this.rows - 1;
     let modeLabel = '';
     if (mode === 'INSERT') {
@@ -116,6 +116,7 @@ export class Screen {
       modeLabel = `${ANSI.fg.cyan}${ANSI.bold} -- STT PREVIEW --${ANSI.reset}`;
     }
     const hintText = hint ? `${ANSI.dim}${hint}${ANSI.reset}` : '';
+    const posLabel = position ? `  ${ANSI.dim}${position}${ANSI.reset}` : '';
     let mouseLabel = '';
     if (mouseOn === true) {
       mouseLabel = `  ${ANSI.fg.green}Mouse:ON${ANSI.reset}`;
@@ -128,8 +129,24 @@ export class Screen {
     } else if (hooksBound === false) {
       hooksLabel = `  ${ANSI.dim}Hooks:OFF${ANSI.reset}`;
     }
-    const content = modeLabel + '  ' + hintText + mouseLabel + hooksLabel;
+    const content = modeLabel + '  ' + hintText + posLabel + mouseLabel + hooksLabel;
     this.writeAt(row, 1, content);
+  }
+
+  drawHelpPanel(lines: string[]): void {
+    const innerW = Math.min(this.cols - 6, 56);
+    const innerH = Math.min(this.rows - 4, lines.length);
+    const startRow = Math.max(2, Math.floor((this.rows - innerH - 2) / 2));
+    const startCol = Math.max(2, Math.floor((this.cols - innerW - 2) / 2));
+    this.writeAt(startRow, startCol,
+      ANSI.dim + '┌─ Help ' + '─'.repeat(Math.max(0, innerW - 6)) + '┐' + ANSI.reset);
+    for (let i = 0; i < innerH; i++) {
+      const text = (lines[i] || '').padEnd(innerW).slice(0, innerW);
+      this.writeAt(startRow + 1 + i, startCol,
+        ANSI.dim + '│' + ANSI.reset + text + ANSI.dim + '│' + ANSI.reset);
+    }
+    this.writeAt(startRow + 1 + innerH, startCol,
+      ANSI.dim + '└' + '─'.repeat(innerW) + '┘' + ANSI.reset);
   }
 
   drawCommandLine(text?: string): void {

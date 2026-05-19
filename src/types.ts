@@ -126,7 +126,7 @@ export interface ListViewEvents {
 export interface MouseEvent {
   row: number;      // 1-based screen row
   col: number;      // 1-based screen col
-  type: 'press' | 'drag' | 'release';
+  type: 'press' | 'drag' | 'release' | 'wheel-up' | 'wheel-down';
 }
 
 export const enum AppState {
