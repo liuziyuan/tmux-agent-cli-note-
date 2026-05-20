@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A vim-like brainstorm note TUI for tmux users working with AI CLI agents (Claude Code, OpenCode, Codex). Write notes in a modal editor and send them directly to AI CLI panes. Zero runtime dependencies — uses only Node.js built-in modules.
+A vim-like brainstorm note TUI for tmux users working with AI CLI agents (Claude Code, OpenCode, Codex). Write notes in a modal editor and send them directly to AI CLI panes. Built-in speech-to-text (STT) with multi-adapter support for voice note recording. Zero Node.js runtime dependencies — uses only Node.js built-in modules. STT adapters use external tools (Python, swift, whisper-cli) optionally.
 
 ## Build & Development Commands
 
@@ -22,11 +22,11 @@ No test framework is set up.
 
 ## Architecture
 
-**Entry** (`bin/note.ts`): CLI argument parsing (`-v`, `-h`, `update`, `setup-hooks`), tmux environment check, then delegates to App. The `update` command reads the current version from package.json and runs `npm install -g` for self-update. The `setup-hooks` command installs Claude Code SessionStart hook into `~/.claude/settings.json` and marks hooks as bound in config.
+**Entry** (`bin/note.ts`): CLI argument parsing (`-v`, `-h`, `update`, `setup-hooks`, `stt`), tmux environment check, then delegates to App. The `update` command reads the current version from package.json and runs `npm install -g` for self-update. The `setup-hooks` command installs Claude Code SessionStart hook into `~/.claude/settings.json` and marks hooks as bound in config. The `stt` subcommand delegates to `sttCli()` for model install/list/remove/default/language management.
 
-**App controller** (`src/app.ts`): State machine with states (LIST, EDITOR, CONFIRM, WAIT_KEY, SELECT). Owns the main event loop — reads raw stdin, buffers escape sequences via `_parseKeys` (handles bare Esc with a 50ms timer vs multi-byte escape sequences like `\x1b[A`), then dispatches to the active state's handler via `_dispatchKey`. All mode transitions and view lifecycle are managed here.
+**App controller** (`src/app.ts`): State machine with states (LIST, EDITOR, CONFIRM, WAIT_KEY, SELECT, STT_PREVIEW, STT_SELECT). Owns the main event loop — reads raw stdin, buffers escape sequences via `_parseKeys` (handles bare Esc with a 50ms timer vs multi-byte escape sequences like `\x1b[A`), then dispatches to the active state's handler via `_dispatchKey`. All mode transitions and view lifecycle are managed here. STT_PREVIEW shows transcription result for insert/cancel; STT_SELECT presents model picker.
 
-**Modal editor** (`src/editor.ts`): NORMAL/INSERT/COMMAND modes with vim keybindings. CJK-aware: `displayWidth()` and `isWide()` treat CJK characters as 2 columns for correct cursor positioning and line truncation. Uses `pendingDelete` flag for the `dd` key sequence. Emits typed events (`quit`, `send`, `list`) via EventEmitter — App subscribes to these to drive state transitions.
+**Modal editor** (`src/editor.ts`): NORMAL/INSERT/COMMAND modes with vim keybindings. CJK-aware: `displayWidth()` and `isWide()` treat CJK characters as 2 columns for correct cursor positioning and line truncation. Uses `pendingDelete` flag for the `dd` key sequence. Emits typed events (`quit`, `send`, `list`, `record`, `stt-models`) via EventEmitter — App subscribes to these to drive state transitions and STT recording. Scroll keybindings: Ctrl-D/U (half page), Ctrl-F/B/PageDown/PageUp (full page), mouse drag at content edges auto-scrolls. Help overlay toggled with `?` in NORMAL mode or Ctrl-K globally.
 
 **List view** (`src/list-view.ts`): Note browser with scroll offset, delete confirmation (`confirmDelete` flag), and empty state. Same EventEmitter pattern as Editor — emits `select`, `new`, `quit`, `empty`.
 
@@ -36,16 +36,18 @@ No test framework is set up.
 
 **Store** (`src/store.ts`): Per-directory JSON persistence in `.note/notes.json`. Reads/writes the full file on every operation (no incremental writes). Note IDs are 6-char hex from `crypto.randomBytes(3)`. Notes track `sentToPane` (tmux pane ID) and `sessionId` (Claude Code session ID). `markSent()` writes both fields. Backward compatible — missing fields default to `null`.
 
-**Config** (`src/config.ts`): User config at `~/.note-config.json`. Supports `cursor.insertStyle` (`"on"` for block cursor in insert mode, `"after"` for bar cursor) and `hooks.claude.bound` (`true`/`false`/`null` — `null` means never prompted). `setHooksBound()` and `isHooksBound()` manage the hooks binding state. Falls back to defaults on missing/invalid config.
+**Config** (`src/config.ts`): User config at `~/.note-config.json`. Supports `cursor.insertStyle` (`"on"` for block cursor in insert mode, `"after"` for bar cursor), `hooks.claude.bound` (`true`/`false`/`null` — `null` means never prompted), and `stt.language` (e.g. `zh-cn`, `zh-tw`, `en`, `auto`). `setHooksBound()` and `isHooksBound()` manage the hooks binding state. `getSttLanguage()` / `setSttLanguage()` manage the global STT language. Falls back to defaults on missing/invalid config.
 
 **Types** (`src/types.ts`): All interfaces and const enums. `EditorMode` and `AppState` are const enums but Editor re-declares EditorMode as a plain object to avoid const enum inlining issues across files.
+
+**STT module** (`src/stt/`): Speech-to-text with adapter pattern. Six backends: `whisper-cpp` (local GGML/bin models via `whisper-cli`), `faster-whisper` (Python/CTranslate2), `sensevoice` (FunASR SenseVoice via Python), `vosk` (Python vosk library), `paraformer` (FunASR Paraformer via Python), `macos-speech` (macOS SFSpeechRecognizer via Swift). Each adapter implements `SttAdapter` interface (`src/stt/adapters/base.ts`). Recording (`src/stt/recorder.ts`): auto-detects `sox`, `arecord`, or `ffmpeg` — records 16kHz mono WAV, stops on second Enter press, 60s hard limit. Model registry (`src/stt/registry.ts`): per-backend adapter instances, model metadata persisted to `~/.note-models.json`, model files stored in `~/.note/models/`. Model manager (`src/stt/model-manager.ts`): HTTP download with redirect following, HuggingFace cache size detection, `postInstall` hook for zip extraction (vosk), `predownload` for Python-managed backends. CLI (`src/stt/cli.ts`): `note stt install/list/remove/default/language/check` subcommands. Types (`src/stt/types.ts`): `SttModelMeta`, `SttModelsConfig`, `TranscriptionResult` interfaces. Language resolution: `zh-cn`/`zh-tw` map to backend-specific codes with auto prompt injection for Chinese.
 
 ## Key Technical Details
 
 - **Module system**: CommonJS (`tsconfig "module": "commonjs"`)
 - **Node.js**: >=18.0.0 required
 - **Runtime requirement**: Must be inside a tmux session (`TMUX` env var checked at startup)
-- **Storage**: `.note/notes.json` per working directory (gitignored)
+- **Storage**: `.note/notes.json` per working directory (gitignored), `~/.note-models.json` for STT model registry, `~/.note/models/` for model files, `~/.note-config.json` for user config
 - **Output**: `dist/` mirrors source structure after `npm run build`
 - **Binary**: Published as `note` command via `bin` field in package.json
 

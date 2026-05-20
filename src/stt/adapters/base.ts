@@ -9,4 +9,5 @@ export interface SttAdapter {
   transcribe(audioPath: string, model: SttModelMeta): TranscriptionResult;
   modelFileExtension(): string;
   postInstall?(downloadedPath: string): string;
+  predownload?(modelId: string): void;
 }

@@ -24,20 +24,17 @@ guard let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailabl
 let request = SFSpeechURLRecognitionRequest(url: url)
 request.requiresOnDeviceRecognition = true
 
-let semaphore = DispatchSemaphore(value: 0)
-var output = ""
-
 recognizer.recognitionTask(with: request) { result, error in
     if let result = result, result.isFinal {
-        output = result.bestTranscription.formattedString
-        semaphore.signal()
-    } else if error != nil {
-        semaphore.signal()
+        print(result.bestTranscription.formattedString)
+        exit(0)
+    } else if let error = error {
+        fputs("\\(error.localizedDescription)\\n", stderr)
+        exit(1)
     }
 }
 
-semaphore.wait()
-print(output)
+RunLoop.main.run()
 `.trim();
 
 function resolveLocale(lang: string | undefined): string {
@@ -53,10 +50,8 @@ function resolveLocale(lang: string | undefined): string {
 
 function getSwiftScriptPath(): string {
   const p = path.join(os.homedir(), '.note', 'macos-speech.swift');
-  if (!fs.existsSync(p)) {
-    fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, SWIFT_SCRIPT);
-  }
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, SWIFT_SCRIPT);
   return p;
 }
 

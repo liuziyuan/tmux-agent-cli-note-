@@ -48,10 +48,11 @@ export async function sttCli(args: string[]): Promise<void> {
       const config = require('./registry').loadModelsConfig();
       console.log('Installed STT models:\n');
       for (const m of models) {
-        const isDefault = m.id === config.defaultModel ? ' [default]' : '';
-        const sizeMB = (m.sizeBytes / 1024 / 1024).toFixed(1);
-        console.log(`  ${m.id}${isDefault}`);
-        console.log(`    backend: ${m.backend}  size: ${sizeMB}MB  lang: ${m.language || 'unknown'}`);
+        const isDefault = m.id === config.defaultModel ? '  [default]' : '';
+        const sizeMB = m.sizeBytes > 0 ? `${(m.sizeBytes / 1024 / 1024).toFixed(1)}MB` : 'built-in';
+        const lang = m.language || 'unknown';
+        console.log(`  ${m.id}  ${sizeMB}  ${lang}${isDefault}`);
+        console.log(`    backend: ${m.backend}`);
       }
       break;
     }

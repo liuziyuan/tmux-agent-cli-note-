@@ -1131,19 +1131,35 @@ export class Editor extends EventEmitter {
       return;
     }
 
+    if (event.type === 'drag' && this._dragStart) {
+      const visible = this.visibleLines;
+      const contentTop = this.contentStartRow;
+      const contentBottom = contentTop + visible - 1;
+      const maxOffset = Math.max(0, this.lines.length - visible);
+      let dragRow = event.row;
+      if (dragRow < contentTop) {
+        this.scrollOffset = Math.max(0, this.scrollOffset - (contentTop - dragRow));
+        dragRow = contentTop;
+      } else if (dragRow > contentBottom) {
+        this.scrollOffset = Math.min(maxOffset, this.scrollOffset + (dragRow - contentBottom));
+        dragRow = contentBottom;
+      }
+      const dragPos = this._screenToLogicalPos(dragRow, event.col);
+      if (!dragPos) return;
+      const s = this._dragStart;
+      this._selection = { startRow: s.row, startCol: s.col, endRow: dragPos.row, endCol: dragPos.col };
+      this.cursor.row = dragPos.row;
+      this.cursor.col = dragPos.col;
+      this.render();
+      return;
+    }
+
     const pos = this._screenToLogicalPos(event.row, event.col);
     if (!pos) return;
 
     if (event.type === 'press') {
       this._dragStart = { row: pos.row, col: pos.col };
       this._selection = null;
-      this.cursor.row = pos.row;
-      this.cursor.col = pos.col;
-      this._adjustScroll();
-      this.render();
-    } else if (event.type === 'drag' && this._dragStart) {
-      const s = this._dragStart;
-      this._selection = { startRow: s.row, startCol: s.col, endRow: pos.row, endCol: pos.col };
       this.cursor.row = pos.row;
       this.cursor.col = pos.col;
       this._adjustScroll();

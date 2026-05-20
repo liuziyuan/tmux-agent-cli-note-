@@ -53,6 +53,14 @@ export class FasterWhisperAdapter implements SttAdapter {
     return { text: result.stdout.trim() };
   }
 
+  predownload(modelId: string): void {
+    const script = 'from faster_whisper import WhisperModel; import sys; WhisperModel(sys.argv[1], compute_type="int8")';
+    const result = spawnSync('python3', ['-c', script, modelId], { encoding: 'utf8', timeout: 600_000, stdio: 'inherit' });
+    if (result.error || result.status !== 0) {
+      throw new Error(result.error?.message || 'faster-whisper predownload failed');
+    }
+  }
+
   modelFileExtension(): string {
     return '';
   }

@@ -650,6 +650,11 @@ export class App {
     this._recordingMode = editor.mode;
     this.state = AppState.RECORDING;
 
+    const defaultModel = getDefaultModel();
+    const modelLabel = defaultModel
+      ? `${defaultModel.backend}:${defaultModel.name}`
+      : 'no model';
+
     const MAX_SECS = 60;
     // Timer updates command line every 1s, auto-stops at MAX_SECS
     this._recordingTimer = setInterval(() => {
@@ -663,11 +668,11 @@ export class App {
       const timeStr = warning
         ? `${ANSI.fg.yellow}${elapsed}s${ANSI.reset}`
         : `${elapsed}s`;
-      this.screen.drawCommandLine(` Recording via ${getRecorderLabel(recorderTool)}... ${timeStr}`);
+      this.screen.drawCommandLine(` [${modelLabel}] ${getRecorderLabel(recorderTool)} ${timeStr}`);
     }, 1000);
 
     this.screen.drawStatusBar('RECORDING', 'Enter:stop  Esc:cancel');
-    this.screen.drawCommandLine(` Recording via ${getRecorderLabel(recorderTool)}... 0.0s`);
+    this.screen.drawCommandLine(` [${modelLabel}] ${getRecorderLabel(recorderTool)} 0s`);
     this.screen.hideCursor();
   }
 

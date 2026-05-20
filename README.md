@@ -10,9 +10,9 @@ A vim-like brainstorm note tool that runs inside tmux. Write notes, then send th
 - **Per-directory notes** — notes are stored in `.note/notes.json` under each working directory
 - **Multi-agent support** — auto-detects all AI CLI panes, shows a selector when multiple are found
 - **CJK friendly** — proper display width handling for Chinese/Japanese/Korean characters
-- **Zero dependencies** — built with Node.js built-in modules only
+- **Zero Node.js dependencies** — STT backends use optional external tools (Python, Swift, whisper-cli)
 - **Session tracking** — links notes to Claude Code sessions via tmux hooks, shows session status in list view
-- **Speech-to-text (STT)** — optional voice input via whisper.cpp, record and transcribe directly in the editor
+- **Speech-to-text (STT)** — voice recording with 6 backends (whisper-cpp, faster-whisper, SenseVoice, Paraformer, Vosk, macOS Speech), transcribe directly in the editor
 
 ## Requirements
 
@@ -91,39 +91,101 @@ note stt language        # prints: Current STT language: zh-cn
 
 #### Setup (one-time)
 
-1. **Install a recording tool** (pick one):
-   ```bash
-   brew install sox          # macOS / Linux (recommended)
-   sudo apt install sox      # Linux
-   sudo apt install ffmpeg   # Linux alternative
-   ```
+**Step 1 — Install a recording tool** (required for all backends):
+```bash
+brew install sox      # macOS / Linux (recommended)
+sudo apt install sox  # Linux
+```
 
-2. **Install whisper.cpp** (inference engine):
-   ```bash
-   brew install whisper-cpp  # macOS (Metal GPU acceleration)
-   # Linux: build from https://github.com/ggerganov/whisper.cpp
-   ```
+**Step 2 — Pick a backend and install it:**
 
-3. **Download a model**:
-   ```bash
-   note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
-   ```
+---
 
-4. **Verify**:
-   ```bash
-   note stt check
-   ```
+**whisper-cpp** — local, fast, Metal GPU on macOS:
+```bash
+brew install whisper-cpp
+# Linux: build from https://github.com/ggerganov/whisper.cpp
+
+# Models (pick one):
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin            # 75MB
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin            # 142MB
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin           # 466MB
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin          # 1.5GB
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin  # 1.6GB
+```
+
+---
+
+**faster-whisper** — Python, int8 quantized, multilingual:
+```bash
+pip3 install faster-whisper torchaudio torch --index-url https://download.pytorch.org/whl/cpu
+
+# Models (HuggingFace ID, downloaded by library on first transcription):
+note stt install Systran/faster-whisper-tiny    --backend faster-whisper --language multi
+note stt install Systran/faster-whisper-base    --backend faster-whisper --language multi
+note stt install Systran/faster-whisper-small   --backend faster-whisper --language multi
+note stt install Systran/faster-whisper-medium  --backend faster-whisper --language multi
+note stt install Systran/faster-whisper-large-v3 --backend faster-whisper --language multi
+```
+
+---
+
+**SenseVoice** — Python, strong Chinese/multilingual support:
+```bash
+pip3 install funasr torchaudio torch --index-url https://download.pytorch.org/whl/cpu
+
+note stt install iic/SenseVoiceSmall --backend sensevoice --language multi
+```
+
+---
+
+**Paraformer** — Python, Chinese-optimized:
+```bash
+pip3 install funasr torchaudio torch --index-url https://download.pytorch.org/whl/cpu
+
+note stt install iic/paraformer-zh --backend paraformer --language zh-cn
+```
+
+---
+
+**Vosk** — Python, fully offline, no GPU:
+```bash
+pip3 install vosk
+
+# Models (zip auto-extracted):
+note stt install https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip --language en     # 40MB
+note stt install https://alphacephei.com/vosk/models/vosk-model-cn-0.22.zip --language zh-cn           # 1.6GB
+```
+
+---
+
+**macOS Speech** — on-device Apple Speech Recognition, no model download:
+```bash
+xcode-select --install  # only needed if swift is not installed
+
+# Register a language:
+note stt install macos-en    --backend macos-speech --language en
+note stt install macos-zh-cn --backend macos-speech --language zh-cn
+note stt install macos-zh-tw --backend macos-speech --language zh-tw
+```
+
+---
+
+**Step 3 — Verify:**
+```bash
+note stt check
+```
 
 #### Supported backends
 
-| Backend | Status | File format | Dependency |
-|---------|--------|-------------|------------|
-| **whisper.cpp** | ✅ Built-in | `.bin` / `.gguf` | `whisper-cli` binary |
-| **Vosk** | 🔧 Extensible | `.zip` | Python `vosk` package |
-| **faster-whisper** | 🔧 Extensible | `.bin` | Python `faster-whisper` package |
-| **Moonshine** | 🔧 Extensible | model dir | Python `moonshine` package |
-
-whisper.cpp is the only backend available out of the box. The adapter interface (`SttAdapter`) makes it straightforward to add others — one new file in `src/stt/adapters/` and one line in the registry.
+| Backend | File format | Dependency |
+|---------|-------------|------------|
+| **whisper-cpp** | `.bin` / `.gguf` | `whisper-cli` binary |
+| **faster-whisper** | HuggingFace ID | Python `faster-whisper` + `torch` |
+| **SenseVoice** | HuggingFace ID | Python `funasr` + `torch` + `torchaudio` |
+| **Paraformer** | HuggingFace ID | Python `funasr` + `torch` + `torchaudio` |
+| **Vosk** | `.zip` | Python `vosk` |
+| **macOS Speech** | — | `swift` (Xcode CLT), macOS only |
 
 ## Usage
 
@@ -145,8 +207,6 @@ note
 | RECORDING | Voice recording in progress (STT). |
 | STT PREVIEW | Review transcribed text before inserting. |
 
-In INSERT mode, press `Ctrl+R` to start voice recording.
-
 ### NORMAL Mode Keys
 
 | Key | Action |
@@ -159,10 +219,25 @@ In INSERT mode, press `Ctrl+R` to start voice recording.
 | `dd` | Delete current line |
 | `g` | Go to top |
 | `G` | Go to bottom |
+| `a` | Append after cursor, enter INSERT |
 | `A` | Append at end of line, enter INSERT |
 | `o` | Open new line below, enter INSERT |
 | `O` | Open new line above, enter INSERT |
 | `;r` | Start voice recording (STT) |
+| `Ctrl+D` / `Ctrl+U` | Half page down / up |
+| `Ctrl+F` / `Ctrl+B` | Full page down / up |
+| `PageDown` / `PageUp` | Full page down / up |
+| `?` | Toggle help overlay |
+
+### INSERT Mode Keys
+
+| Key | Action |
+|-----|--------|
+| `Esc` | Return to NORMAL mode |
+| `Ctrl+R` | Start voice recording (STT) |
+| `Ctrl+D` / `Ctrl+U` | Half page down / up |
+| `Ctrl+F` / `Ctrl+B` | Full page down / up |
+| `PageDown` / `PageUp` | Full page down / up |
 
 ### COMMAND Mode Keys
 

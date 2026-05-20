@@ -2,11 +2,35 @@
 
 import * as path from 'path';
 import * as fs from 'fs';
+import * as os from 'os';
 import { execSync } from 'child_process';
 import * as https from 'https';
 import * as http from 'http';
 import { SttModelMeta } from './types';
-import { ensureModelsDir, registerModel, detectBackend, getAdapter } from './registry';
+import { ensureModelsDir, registerModel, detectBackend, getAdapter, loadModelsConfig, saveModelsConfig } from './registry';
+
+function getDirSize(dirPath: string): number {
+  let total = 0;
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      total += getDirSize(full);
+    } else {
+      try { total += fs.statSync(full).size; } catch { /* ignore */ }
+    }
+  }
+  return total;
+}
+
+function getModelCacheSize(modelId: string): number {
+  // HuggingFace: ~/.cache/huggingface/hub/models--org--name
+  const hfDir = path.join(os.homedir(), '.cache', 'huggingface', 'hub', 'models--' + modelId.replace(/\//g, '--'));
+  // ModelScope: ~/.cache/modelscope/hub/models/org/name
+  const msDir = path.join(os.homedir(), '.cache', 'modelscope', 'hub', 'models', modelId);
+  const hfSize = fs.existsSync(hfDir) ? getDirSize(hfDir) : 0;
+  const msSize = fs.existsSync(msDir) ? getDirSize(msDir) : 0;
+  return hfSize + msSize;
+}
 
 function downloadFile(url: string, dest: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -66,7 +90,21 @@ export async function installModel(sourceUrl: string, backendOverride?: string, 
       language: language || 'multi',
     };
     registerModel(model);
-    console.log(`Registered: ${model.name} [${backend}] (model downloaded by ${backend} on first use)`);
+    if (adapter.predownload) {
+      console.log(`Downloading model ${sourceUrl} via ${backend}...`);
+      adapter.predownload(sourceUrl);
+      const sizeBytes = getModelCacheSize(sourceUrl);
+      if (sizeBytes > 0) {
+        const config = loadModelsConfig();
+        const idx = config.models.findIndex(m => m.id === model.id);
+        if (idx >= 0) config.models[idx].sizeBytes = sizeBytes;
+        saveModelsConfig(config);
+        model.sizeBytes = sizeBytes;
+      }
+      console.log(`Installed: ${model.name} (${(model.sizeBytes / 1024 / 1024).toFixed(1)}MB) [${backend}]`);
+    } else {
+      console.log(`Registered: ${model.name} [${backend}] (model downloaded by ${backend} on first use)`);
+    }
     return model;
   }
 

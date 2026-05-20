@@ -39,6 +39,14 @@ export class ParaformerAdapter implements SttAdapter {
     return { text: result.stdout.trim() };
   }
 
+  predownload(modelId: string): void {
+    const script = 'from funasr import AutoModel; import sys; AutoModel(model=sys.argv[1], trust_remote_code=True, disable_update=True)';
+    const result = spawnSync('python3', ['-c', script, modelId], { encoding: 'utf8', timeout: 600_000, stdio: 'inherit' });
+    if (result.error || result.status !== 0) {
+      throw new Error(result.error?.message || 'paraformer predownload failed');
+    }
+  }
+
   modelFileExtension(): string {
     return '';
   }
