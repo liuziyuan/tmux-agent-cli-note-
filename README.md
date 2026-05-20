@@ -10,8 +10,9 @@ A vim-like brainstorm note tool that runs inside tmux. Write notes, then send th
 - **Per-directory notes** — notes are stored in `.note/notes.json` under each working directory
 - **Multi-agent support** — auto-detects all AI CLI panes, shows a selector when multiple are found
 - **CJK friendly** — proper display width handling for Chinese/Japanese/Korean characters
-- **Zero dependencies** — built with Node.js built-in modules only
+- **Zero Node.js dependencies** — STT backends use optional external tools (Python, Swift, whisper-cli)
 - **Session tracking** — links notes to Claude Code sessions via tmux hooks, shows session status in list view
+- **Speech-to-text (STT)** — voice recording with 6 backends (whisper-cpp, faster-whisper, SenseVoice, Paraformer, Vosk, macOS Speech), transcribe directly in the editor
 
 ## Requirements
 
@@ -43,6 +44,149 @@ note setup-hooks
 
 Install the SessionStart hook into `~/.claude/settings.json` to enable session tracking. This hook writes the Claude Code session ID to a tmux pane option, allowing notes to be linked to specific sessions.
 
+### `note stt` — Manage STT (Speech-to-Text) models
+
+```bash
+note stt install <url> [--backend <backend>] [--language <lang>]
+note stt list
+note stt remove <id>
+note stt default <id>
+note stt language [<code>]
+note stt check
+```
+
+| Subcommand | Description |
+|------------|-------------|
+| `install` | Download and register a model from URL |
+| `list` | List installed models (shows id, backend, size, language; `[default]` marks active model) |
+| `remove <id>` | Delete a model by id (the filename shown by `list`) |
+| `default <id>` | Set default model by id |
+| `language [<code>]` | Get or set transcription language (`zh-cn`, `zh-tw`, `en`, `auto`, …). Omit code to show current. |
+| `check` | Check if required tools (sox/ffmpeg, whisper-cpp) are available |
+
+**Examples:**
+
+```bash
+# Install a multilingual model
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin
+
+# Install with specific language (zh-cn = Simplified, zh-tw = Traditional)
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin --language zh-cn
+
+# List installed models
+note stt list
+# Output:
+#   ggml-small.bin [default]
+#     backend: whisper-cpp  size: 465.0MB  lang: multi
+
+# Set default model (id is the filename from `list`)
+note stt default ggml-small.bin
+
+# Set transcription language
+note stt language zh-cn  # Simplified Chinese
+note stt language zh-tw  # Traditional Chinese
+note stt language en
+note stt language        # prints: Current STT language: zh-cn
+```
+
+#### Setup (one-time)
+
+**Step 1 — Install a recording tool** (required for all backends):
+```bash
+brew install sox      # macOS / Linux (recommended)
+sudo apt install sox  # Linux
+```
+
+**Step 2 — Pick a backend and install it:**
+
+---
+
+**whisper-cpp** — local, fast, Metal GPU on macOS:
+```bash
+brew install whisper-cpp
+# Linux: build from https://github.com/ggerganov/whisper.cpp
+
+# Models (pick one):
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin            # 75MB
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin            # 142MB
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin           # 466MB
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.bin          # 1.5GB
+note stt install https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin  # 1.6GB
+```
+
+---
+
+**faster-whisper** — Python, int8 quantized, multilingual:
+```bash
+pip3 install faster-whisper torchaudio torch --index-url https://download.pytorch.org/whl/cpu
+
+# Models (HuggingFace ID, downloaded by library on first transcription):
+note stt install Systran/faster-whisper-tiny    --backend faster-whisper --language multi
+note stt install Systran/faster-whisper-base    --backend faster-whisper --language multi
+note stt install Systran/faster-whisper-small   --backend faster-whisper --language multi
+note stt install Systran/faster-whisper-medium  --backend faster-whisper --language multi
+note stt install Systran/faster-whisper-large-v3 --backend faster-whisper --language multi
+```
+
+---
+
+**SenseVoice** — Python, strong Chinese/multilingual support:
+```bash
+pip3 install funasr torchaudio torch --index-url https://download.pytorch.org/whl/cpu
+
+note stt install iic/SenseVoiceSmall --backend sensevoice --language multi
+```
+
+---
+
+**Paraformer** — Python, Chinese-optimized:
+```bash
+pip3 install funasr torchaudio torch --index-url https://download.pytorch.org/whl/cpu
+
+note stt install iic/paraformer-zh --backend paraformer --language zh-cn
+```
+
+---
+
+**Vosk** — Python, fully offline, no GPU:
+```bash
+pip3 install vosk
+
+# Models (zip auto-extracted):
+note stt install https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip --language en     # 40MB
+note stt install https://alphacephei.com/vosk/models/vosk-model-cn-0.22.zip --language zh-cn           # 1.6GB
+```
+
+---
+
+**macOS Speech** — on-device Apple Speech Recognition, no model download:
+```bash
+xcode-select --install  # only needed if swift is not installed
+
+# Register a language:
+note stt install macos-en    --backend macos-speech --language en
+note stt install macos-zh-cn --backend macos-speech --language zh-cn
+note stt install macos-zh-tw --backend macos-speech --language zh-tw
+```
+
+---
+
+**Step 3 — Verify:**
+```bash
+note stt check
+```
+
+#### Supported backends
+
+| Backend | File format | Dependency |
+|---------|-------------|------------|
+| **whisper-cpp** | `.bin` / `.gguf` | `whisper-cli` binary |
+| **faster-whisper** | HuggingFace ID | Python `faster-whisper` + `torch` |
+| **SenseVoice** | HuggingFace ID | Python `funasr` + `torch` + `torchaudio` |
+| **Paraformer** | HuggingFace ID | Python `funasr` + `torch` + `torchaudio` |
+| **Vosk** | `.zip` | Python `vosk` |
+| **macOS Speech** | — | `swift` (Xcode CLT), macOS only |
+
 ## Usage
 
 Run `note` inside a tmux pane:
@@ -60,6 +204,8 @@ note
 | COMMAND | Type commands after `:`. Press `Enter` to execute. |
 | LIST | Browse all notes in the current directory. |
 | SELECT | Choose which AI agent to send to (when multiple found). |
+| RECORDING | Voice recording in progress (STT). |
+| STT PREVIEW | Review transcribed text before inserting. |
 
 ### NORMAL Mode Keys
 
@@ -73,9 +219,25 @@ note
 | `dd` | Delete current line |
 | `g` | Go to top |
 | `G` | Go to bottom |
+| `a` | Append after cursor, enter INSERT |
 | `A` | Append at end of line, enter INSERT |
 | `o` | Open new line below, enter INSERT |
 | `O` | Open new line above, enter INSERT |
+| `;r` | Start voice recording (STT) |
+| `Ctrl+D` / `Ctrl+U` | Half page down / up |
+| `Ctrl+F` / `Ctrl+B` | Full page down / up |
+| `PageDown` / `PageUp` | Full page down / up |
+| `?` | Toggle help overlay |
+
+### INSERT Mode Keys
+
+| Key | Action |
+|-----|--------|
+| `Esc` | Return to NORMAL mode |
+| `Ctrl+R` | Start voice recording (STT) |
+| `Ctrl+D` / `Ctrl+U` | Half page down / up |
+| `Ctrl+F` / `Ctrl+B` | Full page down / up |
+| `PageDown` / `PageUp` | Full page down / up |
 
 ### COMMAND Mode Keys
 
@@ -85,6 +247,8 @@ note
 | `:q` | Quit editor |
 | `:w` | Save note |
 | `:ls` | Return to note list |
+| `:stt` | Start voice recording (STT) |
+| `:stt-models` | Select default STT model |
 
 ### File Reference (`@@`)
 
@@ -121,6 +285,14 @@ Selected paths are inserted as `@path/to/file`. Backspacing to the `/` after `@p
    - Press `n` to skip (won't prompt again)
 
 Text is pasted into the agent's input box. It is **not** auto-submitted — you can review and edit before pressing Enter in the agent pane.
+
+### STT (Speech-to-Text) Flow
+
+1. Press `;r` (NORMAL), `Ctrl+R` (INSERT), or `:stt` (COMMAND) to start recording
+2. Status bar shows red `-- RECORDING --` with elapsed time
+3. Press `Enter` to stop recording and transcribe, `Esc` to cancel
+4. Status bar shows `-- STT PREVIEW --` with transcribed text preview
+5. Press `Enter` to insert text at cursor, `Esc` to discard
 
 ## Data Storage
 

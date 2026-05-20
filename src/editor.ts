@@ -106,6 +106,7 @@ export class Editor extends EventEmitter {
   scrollOffset: number;
   commandBuf: string;
   pendingDelete: boolean;
+  pendingSemicolon: boolean;
   private _insertCursorStyle: CursorStyle;
   private _tmuxMouseOn: boolean;
   private _filePicker: FilePicker | null = null;
@@ -119,6 +120,7 @@ export class Editor extends EventEmitter {
   private _saveTimer: ReturnType<typeof setTimeout> | null = null;
   private _pasting: boolean = false;
   private _pasteBuf: string = '';
+  private _showHelp: boolean = false;
 
   // Re-export for type checking
   static ANSI = ANSI;
@@ -134,6 +136,7 @@ export class Editor extends EventEmitter {
     this.scrollOffset = 0;
     this.commandBuf = '';
     this.pendingDelete = false; // for dd
+    this.pendingSemicolon = false; // for ;r
     this._insertCursorStyle = insertCursorStyle;
     this._tmuxMouseOn = tmuxMouseOn ?? false;
 
@@ -205,6 +208,20 @@ export class Editor extends EventEmitter {
       return;
     }
 
+    // Help overlay
+    if (this._showHelp) {
+      if (key === '\x1b' || key === 'q' || key === '?' || key === '\x0b') {
+        this._showHelp = false;
+        this.render();
+      }
+      return;
+    }
+    if (key === '\x0b') { // Ctrl-K: open help (global)
+      this._showHelp = true;
+      this.render();
+      return;
+    }
+
     if (this.mode === EditorMode.NORMAL) {
       this._handleNormal(key);
     } else if (this.mode === EditorMode.INSERT) {
@@ -220,6 +237,12 @@ export class Editor extends EventEmitter {
   }
 
   private _handleNormal(key: string): void {
+    // ;r: start recording
+    if (key === 'r' && this.pendingSemicolon) {
+      this.pendingSemicolon = false;
+      this.emit('record');
+      return;
+    }
     // dd: delete line
     if (key === 'd' && this.pendingDelete) {
       this.pendingDelete = false;
@@ -239,6 +262,7 @@ export class Editor extends EventEmitter {
     }
     this.pendingDelete = false;
     this._pendingYank = false;
+    this.pendingSemicolon = false;
 
     switch (key) {
       case '0':
@@ -261,6 +285,12 @@ export class Editor extends EventEmitter {
       case 'i':
         this._setMode(EditorMode.INSERT);
         break;
+      case 'a': {
+        const lineLen = (this.lines[this.cursor.row] || '').length;
+        if (this.cursor.col < lineLen) this.cursor.col++;
+        this._setMode(EditorMode.INSERT);
+        break;
+      }
       case ':':
         this._setMode(EditorMode.COMMAND);
         this.commandBuf = '';
@@ -312,6 +342,9 @@ export class Editor extends EventEmitter {
       case 'd':
         this.pendingDelete = true;
         break;
+      case ';':
+        this.pendingSemicolon = true;
+        break;
       case 'A':
         this.cursor.col = (this.lines[this.cursor.row] || '').length;
         this._setMode(EditorMode.INSERT);
@@ -362,6 +395,28 @@ export class Editor extends EventEmitter {
       case 'y':
         this._pendingYank = true;
         break;
+      case '\x04': // Ctrl-D: half page down
+        this._pageMove(1, true);
+        this.render();
+        break;
+      case '\x15': // Ctrl-U: half page up
+        this._pageMove(-1, true);
+        this.render();
+        break;
+      case '\x06': // Ctrl-F: full page down
+      case '\x1b[6~': // PageDown
+        this._pageMove(1, false);
+        this.render();
+        break;
+      case '\x02': // Ctrl-B: full page up
+      case '\x1b[5~': // PageUp
+        this._pageMove(-1, false);
+        this.render();
+        break;
+      case '?':
+        this._showHelp = true;
+        this.render();
+        break;
     }
   }
 
@@ -372,6 +427,12 @@ export class Editor extends EventEmitter {
         this.render();
         this._scheduleSave();
       }
+      return;
+    }
+
+    if (key === '\x12') {
+      // Ctrl+R: start recording
+      this.emit('record');
       return;
     }
 
@@ -540,6 +601,11 @@ export class Editor extends EventEmitter {
       this._scheduleSave();
       return;
     }
+    // Page scroll
+    if (key === '\x04') { this._pageMove(1, true); this.render(); return; }
+    if (key === '\x15') { this._pageMove(-1, true); this.render(); return; }
+    if (key === '\x06' || key === '\x1b[6~') { this._pageMove(1, false); this.render(); return; }
+    if (key === '\x02' || key === '\x1b[5~') { this._pageMove(-1, false); this.render(); return; }
   }
 
   private _handleCommand(key: string): void {
@@ -557,6 +623,11 @@ export class Editor extends EventEmitter {
       // Backspace
       this.commandBuf = this.commandBuf.slice(0, -1);
       this.screen.drawCommandLine(':' + this.commandBuf);
+      return;
+    }
+    if (key === '?' && this.commandBuf === '') {
+      this._showHelp = true;
+      this.render();
       return;
     }
     if (key.length === 1) {
@@ -582,6 +653,13 @@ export class Editor extends EventEmitter {
       case 'ls':
         this._save();
         this.emit('list');
+        break;
+      case 'stt':
+        this.emit('record');
+        break;
+      case 'stt-models':
+        this._save();
+        this.emit('stt-models');
         break;
       default:
         this.screen.drawCommandLine('');
@@ -801,6 +879,14 @@ export class Editor extends EventEmitter {
     this._adjustScroll();
   }
 
+  insertTextAtCursor(text: string): void {
+    this._pushUndo();
+    this._insertText(text);
+    this._adjustScroll();
+    this.render();
+    this._scheduleSave();
+  }
+
   private _backspace(): void {
     if (this.cursor.col > 0) {
       const line = this.lines[this.cursor.row];
@@ -1018,23 +1104,62 @@ export class Editor extends EventEmitter {
     }
   }
 
+  private _pageMove(direction: 1 | -1, half: boolean): void {
+    const visible = this.visibleLines;
+    const delta = half ? Math.max(1, Math.floor(visible / 2)) : Math.max(1, visible - 1);
+    const maxOffset = Math.max(0, this.lines.length - visible);
+    this.scrollOffset = Math.max(0, Math.min(maxOffset, this.scrollOffset + direction * delta));
+    this.cursor.row = Math.max(0, Math.min(this.lines.length - 1, this.cursor.row + direction * delta));
+    this._clampCol();
+    this._adjustScroll();
+  }
+
   /**
    * Handle mouse event: press/drag/release for selection
    */
   handleMouseEvent(event: MouseEvent): void {
+    if (event.type === 'wheel-up' || event.type === 'wheel-down') {
+      const dir = event.type === 'wheel-up' ? -1 : 1;
+      const maxOffset = Math.max(0, this.lines.length - this.visibleLines);
+      this.scrollOffset = Math.max(0, Math.min(maxOffset, this.scrollOffset + dir * 3));
+      if (this.cursor.row < this.scrollOffset) this.cursor.row = this.scrollOffset;
+      else if (this.cursor.row >= this.scrollOffset + this.visibleLines) {
+        this.cursor.row = this.scrollOffset + this.visibleLines - 1;
+      }
+      this._clampCol();
+      this.render();
+      return;
+    }
+
+    if (event.type === 'drag' && this._dragStart) {
+      const visible = this.visibleLines;
+      const contentTop = this.contentStartRow;
+      const contentBottom = contentTop + visible - 1;
+      const maxOffset = Math.max(0, this.lines.length - visible);
+      let dragRow = event.row;
+      if (dragRow < contentTop) {
+        this.scrollOffset = Math.max(0, this.scrollOffset - (contentTop - dragRow));
+        dragRow = contentTop;
+      } else if (dragRow > contentBottom) {
+        this.scrollOffset = Math.min(maxOffset, this.scrollOffset + (dragRow - contentBottom));
+        dragRow = contentBottom;
+      }
+      const dragPos = this._screenToLogicalPos(dragRow, event.col);
+      if (!dragPos) return;
+      const s = this._dragStart;
+      this._selection = { startRow: s.row, startCol: s.col, endRow: dragPos.row, endCol: dragPos.col };
+      this.cursor.row = dragPos.row;
+      this.cursor.col = dragPos.col;
+      this.render();
+      return;
+    }
+
     const pos = this._screenToLogicalPos(event.row, event.col);
     if (!pos) return;
 
     if (event.type === 'press') {
       this._dragStart = { row: pos.row, col: pos.col };
       this._selection = null;
-      this.cursor.row = pos.row;
-      this.cursor.col = pos.col;
-      this._adjustScroll();
-      this.render();
-    } else if (event.type === 'drag' && this._dragStart) {
-      const s = this._dragStart;
-      this._selection = { startRow: s.row, startCol: s.col, endRow: pos.row, endCol: pos.col };
       this.cursor.row = pos.row;
       this.cursor.col = pos.col;
       this._adjustScroll();
@@ -1309,15 +1434,23 @@ export class Editor extends EventEmitter {
     const mode = this.mode;
     let hint = '';
     if (mode === EditorMode.NORMAL) {
-      hint = 'i:insert  q:quit  h/j/k/l:move  x:del  dd:del line  Ctrl-C:copy  Ctrl-V:paste  Ctrl-Z:undo  yy:yank';
+      hint = '?: help   q: quit';
     } else if (mode === EditorMode.INSERT) {
-      hint = 'Esc:normal  Ctrl-Z:undo  @@:file';
+      hint = 'Esc: NORMAL   Ctrl-K: help';
     } else if (mode === EditorMode.COMMAND) {
-      hint = 'Enter:exec  Esc:cancel  s:send  q:quit  ls:list';
+      hint = 'Enter: run   Esc: cancel   ?: help';
     } else if (mode === EditorMode.FILE_SELECT) {
-      hint = 'j/k:move  Enter:open  Tab:select  h/Backspace:back  Esc:cancel';
+      hint = 'Enter: open   Esc: cancel   Ctrl-K: help';
     }
-    this.screen.drawStatusBar(mode, hint, this._tmuxMouseOn);
+    const total = this.lines.length;
+    const visible = this.visibleLines;
+    let pct: string;
+    if (total <= visible) pct = 'All';
+    else if (this.scrollOffset === 0) pct = 'Top';
+    else if (this.scrollOffset + visible >= total) pct = 'Bot';
+    else pct = Math.round(this.scrollOffset / (total - visible) * 100) + '%';
+    const lineInfo = `L ${this.cursor.row + 1}/${total} ${pct}`;
+    this.screen.drawStatusBar(mode, hint, this._tmuxMouseOn, undefined, lineInfo);
 
     // Command line
     if (mode === EditorMode.COMMAND) {
@@ -1329,6 +1462,57 @@ export class Editor extends EventEmitter {
       this.screen.drawCommandLine(` ${relPath}/`);
     } else {
       this.screen.drawCommandLine('');
+    }
+
+    // Help overlay
+    if (this._showHelp) {
+      this.screen.hideCursor();
+      let helpLines: string[];
+      if (mode === EditorMode.INSERT) {
+        helpLines = [
+          '  INSERT',
+          '    Esc            back to NORMAL',
+          '    Ctrl-R         record (STT)',
+          '    Ctrl-Z         undo',
+          '    Ctrl-V         paste',
+          '    @@             file picker',
+          '    Ctrl-D/U/F/B   page scroll',
+          '    arrows         move  (Ctrl-arrow = word)',
+          '',
+          '  Esc  q  Ctrl-K  to close',
+        ];
+      } else {
+        helpLines = [
+          '  NORMAL',
+          '    i / a / A      insert / append / append EOL',
+          '    o / O          new line below / above',
+          '    h j k l        move cursor',
+          '    g / G          top / bottom',
+          '    0 / $          line start / end',
+          '    x              delete char',
+          '    dd / yy        delete / yank line',
+          '    p / P          paste after / before',
+          '    D              delete to EOL',
+          '    Ctrl-D / U     half page down / up',
+          '    Ctrl-F / B     full page down / up',
+          '    PageUp / Dn    full page',
+          '    Ctrl-Z         undo',
+          '    Ctrl-C / V     copy selection / paste',
+          '    ; r            start STT recording',
+          '    :              command mode',
+          '    q              save & quit',
+          '',
+          '  COMMAND  ( : )',
+          '    w / q / s      save / quit / send',
+          '    ls             list notes',
+          '    stt            record voice',
+          '    stt-models     manage STT models',
+          '',
+          '  Esc  q  ?  Ctrl-K  to close',
+        ];
+      }
+      this.screen.drawHelpPanel(helpLines);
+      return;
     }
 
     // Cursor position with wrap support
